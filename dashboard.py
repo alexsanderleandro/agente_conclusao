@@ -538,6 +538,7 @@ if _bt1.button(f"🔄 Analisar próximos {int(_novo_max)}", type="primary"):
     with st.spinner(f"Avaliando até {int(_novo_max)} atendimentos... (pode levar alguns minutos)"):
         st.session_state["ultima_busca"] = buscar_proximos(_novo_max)
         st.session_state["exibir"] = "ultima"
+        st.session_state["so_concluir"] = True   # depois da busca, volta a mostrar só os que podem concluir
     fila_atual_erp.clear()   # relê a fila do ERP depois do ciclo
     st.rerun()
 _bt2.caption("Roda um ciclo do agente agora: avalia os próximos atendimentos ainda não avaliados "
@@ -576,7 +577,8 @@ status = f1.multiselect("Revisão", ["pendente", "aceita", "rejeitada"], default
                         help="pendente = falta avaliar a análise ou o CQS · rejeitada = errou a análise ou o CQS")
 _analistas = sorted(df.analista.dropna().astype(str).unique())
 analistas_sel = f2.multiselect("Analista", _analistas, placeholder="Todos")
-so_concluir = f3.checkbox("Só os que podem concluir", value=True)
+st.session_state.setdefault("so_concluir", True)
+so_concluir = f3.checkbox("Só os que podem concluir", key="so_concluir")
 
 v = df[df.status_geral.isin(status)]
 if exibir.startswith("Última") and _ultimo:
@@ -645,6 +647,18 @@ sel = st.dataframe(vis, on_select="rerun", selection_mode="single-row",
 if sel.selection.rows:
     r = v.iloc[sel.selection.rows[0]]
     st.subheader(f"Nº {sel.selection.rows[0] + 1} · Atendimento {r.atendimento_id} — {r.assunto}")
+    # número do atendimento vai para a área de transferência ao marcar o registro (só quando a seleção muda,
+    # para não sobrescrever o que o usuário copiou depois). Sem HTTPS o navegador não tem navigator.clipboard:
+    # cai no execCommand("copy"), que vale enquanto o clique na grade ainda conta como gesto do usuário.
+    _num = str(r.atendimento_id).split("-")[1] if str(r.atendimento_id).count("-") == 2 else str(r.atendimento_id)
+    if st.session_state.get("_copiado") != r.id:
+        st.session_state["_copiado"] = r.id
+        st.html(f"""<script>(function(t){{
+  function fb(){{var a=document.createElement("textarea");a.value=t;a.style.position="fixed";a.style.opacity="0";
+    document.body.appendChild(a);a.select();try{{document.execCommand("copy");}}catch(e){{}}document.body.removeChild(a);}}
+  if(navigator.clipboard&&window.isSecureContext){{navigator.clipboard.writeText(t).catch(fb);}}else{{fb();}}
+}})({json.dumps(_num)});</script>""", unsafe_allow_javascript=True)
+    st.caption(f":material/content_copy: Nº {_num} copiado para a área de transferência")
     st.write(f"**Confiança:** {r.confianca:.0%}" + ("  ⚠️ abaixo do limite" if r.confianca < LIMITE else ""))
     st.write(f"**Justificativa:** {r.justificativa}")
     resumo = r.resumo if isinstance(r.resumo, str) and r.resumo else "(sem resumo: avaliação feita antes do campo existir)"
