@@ -180,6 +180,10 @@ regras =
       serial/liberação de versão a outra pessoa. Nesses casos não escreva "após o suporte" no resumo.
       Criar link ou atalho de módulo ou sistema na área de trabalho também é 54. Se o cliente já tinha resolvido
       a demanda quando o analista retornou, explicar depois a provável causa não tira o 54.
+    - CQS 56: configuração do SQL Server ou do servidor (habilitar protocolos TCP/IP e Pipes Nomeados, instância,
+      porta, serviço do SQL, acesso das estações ao banco depois de formatar/trocar o servidor) é 56, como
+      "Instalação de SQL e sistema no servidor"/"Migração de servidor"; o "ajuste de configuração simples no
+      sistema" do 55 é configuração DENTRO do sistema (caso 976, 27/11).
     - CQS 65: atualização remota do sistema, completa ou parcial. Como CQS PRINCIPAL, só quando o atendimento foi
       apenas a atualização; se houve suporte (erro, dúvida, análise) e a atualização fez parte da solução, o
       principal é o do suporte (no mínimo 55) e a atualização fica só no CQS secundário do registro.

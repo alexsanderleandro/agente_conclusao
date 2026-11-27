@@ -53,6 +53,9 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   tenha sido com o cliente; só com o fecho segue valendo a última antes dela. Simulação 28/10 a 12/11: trava 586, 754,
   776 e 806 (os que o gerente barrou) e perde 590 e 679 (4 x 2). Continuidade, dispensa e print do cliente continuam
   liberando.
+  Fecho do pedido de revisão (27/11, caso 994): "Enviado para revisão de conclusão sem pendências." também é só o fecho
+  (`_FECHO_PEDIDO`), não resumo; antes travava pelo contato da 26 com a interação anterior do cliente trazendo o
+  resultado. Simulação nas 204 decisões desde 12/11: só o 994 muda (certo).
   **Verificação da confirmação** (12/11, `[agente] verificar_confirmacao = sim`, `modelo_verificacao` vazio = `modelo`;
   `verificar_confirmacao`/`aplicar_verificacao` em `agente.py`): 2ª chamada curta SÓ para "Não" cujas pendências são
   todas falta de confirmação (`hist.so_confirmacao`), sem trava de contato/RDM/continuidade. A IA copia a frase do
@@ -154,7 +157,7 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   remoto nunca é visita; 54 também quando o registro NÃO descreve ação do analista no sistema: o cliente resolveu
   depois de um simples retorno/"ainda persiste?", causa externa como internet/rede/energia, ou o analista só
   repassou serial/liberação de versão — 05/11: 663 e 667 passaram a 54, 583 e 661 seguem 55; 721 saiu 54 e o
-  gerente mudou para 55 porque o analista exportou o certificado e validou, vigiar excesso; 12/11: criar link ou atalho de módulo = 54 (782) e demanda já resolvida quando o analista retornou continua 54 mesmo explicando a causa depois (801), ainda NÃO testado com IA por falta de crédito) — sem repetir o catálogo.
+  gerente mudou para 55 porque o analista exportou o certificado e validou, vigiar excesso; 27/11: configuração do SQL Server/servidor (protocolos, instância, acesso ao banco após formatar) = 56 (976); 12/11: criar link ou atalho de módulo = 54 (782) e demanda já resolvida quando o analista retornou continua 54 mesmo explicando a causa depois (801), ainda NÃO testado com IA por falta de crédito) — sem repetir o catálogo.
   Cidade do cliente (`Clientes.Cidade/Estado` na query candidatos) vai para a IA só como "Local do cliente: dentro/fora
   de Juiz de Fora" (`[cqs] cidade_local`). Catálogo mudou → só o CQS dos "Sim" pendentes é refeito com prompt curto
   (`reclassificar_cqs`/`refazer_so_cqs`, análise mantida). Exemplos de CQS valem enquanto os códigos existirem

@@ -412,7 +412,9 @@ _QUEM_CONTATO = {"analista": "o próprio analista como contato", "interno": "um 
 
 _SO_PEDIDO_REVISAO = re.compile(r"(?i)^\W*(atendimento\s+)?enviado\s+para\s+revis\w*\W*$")
 # fecho padrão do pedido de revisão: não conta como texto próprio da conclusão
-_FECHO_PEDIDO = re.compile(r"(?i)-?\s*atendimento\s+(enviado\s+para\s+revis\w*|finalizado|conclu[ií]do|encerrado)\W*")
+# ("Enviado para revisão de conclusão sem pendências." também é fecho: caso 994, 27/11)
+_FECHO_PEDIDO = re.compile(r"(?i)-?\s*(?:(?:atendimento\s+)?enviado\s+para\s+(?:a\s+)?revis\w*(?:\s+d[ae]\s+conclus\w*)?"
+                           r"|atendimento\s+(?:finalizado|conclu[ií]do|encerrado))(?:\s*,?\s*sem\s+pend\w*)?\W*")
 
 
 def resumo_no_pedido(r):
