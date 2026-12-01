@@ -215,6 +215,25 @@ def extrair_pngs_rtf(rtf):
     return imgs
 
 
+def posicoes_pngs_rtf(rtf):
+    """Posição (no RichText) de cada PNG que extrair_pngs_rtf devolve, na mesma ordem."""
+    if not rtf:
+        return []
+    if isinstance(rtf, (bytes, bytearray)):
+        rtf = rtf.decode("cp1252", errors="ignore")
+    out = []
+    for m in _PNG_RTF.finditer(str(rtf)):
+        hx = re.sub(r"\s", "", m.group(1))
+        if len(hx) < 200:
+            continue
+        try:
+            bytes.fromhex(hx[: len(hx) // 2 * 2])
+        except ValueError:
+            continue
+        out.append(m.start())
+    return out
+
+
 class LeitorOCR:
     def __init__(self, tesseract_cmd="", idioma="por+eng", min_lado=80, max_chars=1500):
         self.ok = False

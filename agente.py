@@ -35,7 +35,7 @@ from audios import (Transcritor, audios_na_pasta, caminhos_no_texto, mapear_unid
                     pasta_cliente_pelos_links)
 from agendamento import NOMES, proxima_execucao
 from fichas import LocalizadorFichas, ler_ficha
-from privacidade import LeitorOCR, Pseudonimizador, extrair_pngs_rtf, mascarar_pii
+from privacidade import LeitorOCR, Pseudonimizador, extrair_pngs_rtf, mascarar_pii, posicoes_pngs_rtf
 
 try:
     from striprtf.striprtf import rtf_to_text
@@ -180,13 +180,19 @@ class Protecao:
         return self.pseudo.ocultar(txt)
 
     def texto_imagens(self, texto_bruto):
+        return "".join(self.lista_imagens(texto_bruto))
+
+    def lista_imagens(self, texto_bruto):
+        """OCR de cada imagem do RichText, na ordem (uma string por PNG; "" = não lida)."""
         self.print_cliente = False
+        pngs = extrair_pngs_rtf(texto_bruto)
         if not (self.ocr and self.ocr.ok):
-            return ""
+            return [""] * len(pngs)
         partes = []
-        for png in extrair_pngs_rtf(texto_bruto):
+        for png in pngs:
+            partes.append("")
             if self.imagens_lidas >= self.max_imgs:
-                break
+                continue
             if self.pular_imagens > 0:
                 self.pular_imagens -= 1
                 continue
@@ -197,10 +203,10 @@ class Protecao:
                 self.imagens_lidas += 1
                 if r["conversa"]:
                     self.print_cliente = self.print_cliente or r.get("confirma", False)
-                    partes.append(f" [Imagem {self.imagens_lidas} (conversa de WhatsApp lida por OCR): {r['texto']}]")
+                    partes[-1] = f" [Imagem {self.imagens_lidas} (conversa de WhatsApp lida por OCR): {r['texto']}]"
                 else:
-                    partes.append(f" [Imagem {self.imagens_lidas} (texto lido por OCR): {r['texto']}]")
-        return "".join(partes)
+                    partes[-1] = f" [Imagem {self.imagens_lidas} (texto lido por OCR): {r['texto']}]"
+        return partes
 
 
     def transcrever_audio(self, caminho):
@@ -543,6 +549,37 @@ def validar_continuidade(conn, cfg, res, at, inter):
     return num, None
 
 
+def intercalar_imagens(bruto, limpo, partes):
+    """Põe o OCR de cada imagem no ponto do texto em que ela está no RichText (01/12, caso 1-1579166: "Mensagem
+    apresentada. Configurado o caminho... Atendimento concluído." com o print do ERRO no início; no fim do texto a
+    IA lia o erro como depois da correção). Sem achar o ponto, vai para o fim, como antes."""
+    if not any(partes):
+        return limpo
+    bruto = bruto.decode("cp1252", errors="ignore") if isinstance(bruto, (bytes, bytearray)) else str(bruto or "")
+    pos = posicoes_pngs_rtf(bruto)
+    cortes, fim = [], []
+    for k, parte in enumerate(partes):
+        if not parte:
+            continue
+        corte = None
+        if k < len(pos):
+            ini = bruto.rfind("{\\pict", 0, pos[k])
+            prefixo = limpar(bruto[:ini if ini >= 0 else pos[k]])
+            if limpo.startswith(prefixo):
+                corte = len(prefixo)
+        if corte is None or (cortes and corte < cortes[-1][0]):
+            fim.append(parte)
+        else:
+            cortes.append((corte, parte))
+    out, ult = [], 0
+    for corte, parte in cortes:
+        out.append(limpo[ult:corte])
+        out.append(parte + " ")
+        ult = corte
+    out.append(limpo[ult:])
+    return re.sub(r" {2,}", " ", "".join(out)).strip() + "".join(fim)
+
+
 def montar_historico(rows, max_chars, prot=None, analista=None, internos=frozenset()):
     linhas = []
     if prot and prot.ocr and prot.ocr.ok:
@@ -566,7 +603,7 @@ def montar_historico(rows, max_chars, prot=None, analista=None, internos=frozens
         if "contato" in r:   # a query traz o NomeContato: classifica com o nome real, antes do pseudônimo
             rot = f" ({ROTULO_CONTATO[classificar_contato(r.get('contato'), (autor, analista), internos)]})"
         if prot:
-            texto += prot.texto_imagens(r.get("texto"))
+            texto = intercalar_imagens(r.get("texto"), texto, prot.lista_imagens(r.get("texto")))
             if prot.print_cliente:
                 prot.prints_cliente.add(i)
             texto += prot.texto_audios(r.get("texto"), texto)
@@ -616,7 +653,9 @@ _CONF_VALE = ("CONTA COMO CONFIRMAÇÃO (qualquer uma basta; o gerente aceita to
               "o impedimento está FORA do sistema e fora do alcance do analista, só o cliente ou um terceiro resolve "
               "(ex.: \"o destinatário possuía pendências junto à SEFAZ, impedindo a emissão\", cadastro irregular na "
               "Receita/SEFAZ, serviço da SEFAZ ou da prefeitura fora do ar), e o registro diz QUAL foi a causa: não há "
-              "o que testar no sistema, pode concluir sem o OK do cliente (caso 1-1591508, gerente, 01/12). "
+              "o que testar no sistema, pode concluir sem o OK do cliente (caso 1-1591508, gerente, 01/12). Só "
+              "ORIENTAR o cliente a procurar a TI dele, o banco ou outro terceiro, sem dizer qual é a causa, NÃO é (g); "
+              "problema de acesso/rede/TS/servidor do cliente sem a causa apurada também NÃO. "
               "Procure em TODO o histórico. NÃO conta: só a AÇÃO do "
               "analista, mesmo \"com êxito\" ou \"com "
               "sucesso\" (\"cadastro realizado com êxito\", \"demonstrado\", \"orientado\", \"ajustado\", \"corrigido\"), "
@@ -1342,6 +1381,10 @@ def verificar_confirmacao(client, cfg, atendimento, historico, prot=None, fichas
     return None, tin, tout
 
 
+_NAO_VERIFICAR = re.compile(r"(?i)pedido\s+(?:do\s+cliente\s+)?(?:foi\s+)?negado|pedido\s+negado|monitorament\w*"
+                            r"|aceite\s+(?:do\s+cliente\s+)?(?:da|à|a)\s+resposta")
+
+
 def aplicar_verificacao(res, client, cfg, atendimento, historico, prot=None, fichas_txt="", audios_txt=""):
     """Se a 1ª avaliação disse Não SÓ por falta de confirmação (nenhuma outra pendência) e a verificação acha a frase
     que prova o resultado, vira Sim (pendências limpas). Retorna (tokens_in, tokens_out, frase)."""
@@ -1350,6 +1393,10 @@ def aplicar_verificacao(res, client, cfg, atendimento, historico, prot=None, fic
     pends = [p.strip() for p in str(res.get("pendencias") or "").splitlines()
              if p.strip() and not re.fullmatch(_SEM_PEND, p.strip())]
     if not pends or not all(hist.so_confirmacao(p) for p in pends):
+        return 0, 0, None
+    # a 1ª avaliação viu PEDIDO NEGADO ou monitoramento ativo: não é falta de confirmação simples (01/12, gpt-4.1:
+    # 1-1565914 e 1-5910060 viravam "Sim" com a frase da resposta negada / do "não foi mais relatado")
+    if _NAO_VERIFICAR.search(str(res.get("justificativa") or "") + " " + " ".join(pends)):
         return 0, 0, None
     frase, tin, tout = verificar_confirmacao(client, cfg, atendimento, historico, prot, fichas_txt, audios_txt)
     if frase:

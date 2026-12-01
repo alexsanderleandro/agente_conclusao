@@ -172,6 +172,14 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   impacto, implantação, treinamento, análise fiscal/contábil, TEF; simular erro + abrir RDM, aplicar SQL do desenvolvimento
   ou entregar RDM na atualização = 55. O mini acerta 1042/1073 (oscila) e erra o 1069; o gpt-4.1 acerta os três.
   Painel 90 casos: 81% = 81%, Sim indevido 10 → 7, CQS 26/29 → 27/29.
+- **gpt-4.1 (01/12)**: base no painel 79% (Sim indevido 11, Não indevido 8, CQS 25/29). Ajustes do dia → 81%, Sim
+  indevido 10, CQS 27/29: (1) verificação da confirmação NÃO roda quando a 1ª avaliação cita pedido negado/aceite da
+  resposta/monitoramento (`_NAO_VERIFICAR`; 1-1565914 e 1-5910060 viravam Sim com a frase da resposta negada);
+  (2) OCR de cada imagem vai no PONTO do texto em que ela está no RichText (`intercalar_imagens`,
+  `privacidade.posicoes_pngs_rtf`; antes ia no fim da interação e o print do erro parecia vir depois da correção,
+  1-1579166; 165 de 165 imagens com o ponto achado); (3) item (g) da confirmação exige a causa apurada: só orientar
+  a procurar a TI/terceiro não vale (1-1591352). Erros que sobram no painel: trava de contato em casos que o gerente
+  avaliou em outubro, antes da regra (1584523, 360463, 9316615), e rótulos de outubro que o ERP depois concluiu.
 - **2ª revisão desligada** (`[agente] segunda_revisao = nao`, 16/10): em produção mudou 1 em ~256 "Sim", nos testes
   errou 12 de 17 mudanças e custava ~40% dos tokens (gpt-4.1). Comparar: `testar.py --com-revisao`.
 - **Temperatura** (`[agente] temperatura = 0`, 16/10): respostas estáveis (com o padrão 1,0, 21 de 90 casos mudavam
