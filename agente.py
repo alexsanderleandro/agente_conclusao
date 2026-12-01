@@ -337,7 +337,8 @@ def cqs_combina_modalidade(cqs, modalidade):
 
 def cqs_so_atualizacao(cfg, modalidade, local):
     """CQS do atendimento só de atualização, sem IA: [cqs] so_atualizacao = remoto:65, presencial_jf:60,
-    presencial_fora:59. Presencial sem cidade do cliente = None (o revisor escolhe)."""
+    presencial_fora:59. Presencial sem cidade do cliente = presencial_jf (60), regra do gerente de 30/11: aprovado
+    sempre tem CQS (o decidir avisa na justificativa que a cidade não está cadastrada)."""
     m = {}
     for p in cfg.get("cqs", "so_atualizacao", fallback="").split(","):
         if ":" in p:
@@ -345,7 +346,7 @@ def cqs_so_atualizacao(cfg, modalidade, local):
             m[k.strip().lower()] = v.strip()
     if str(modalidade or "").startswith("remot"):
         return m.get("remoto")
-    return {"dentro": m.get("presencial_jf"), "fora": m.get("presencial_fora")}.get(local)
+    return {"dentro": m.get("presencial_jf"), "fora": m.get("presencial_fora")}.get(local or "dentro")
 
 
 def resumo_atualizacao(u):
@@ -808,7 +809,7 @@ para falha do sistema ou solução de contorno).
 {continuidade}
 Se não houver nenhuma pendência, "pendencias" deve ser vazio.
 Responda SOMENTE com JSON, sem texto fora dele:
-{{"pode_concluir": true|false, "confianca": 0.0-1.0, "justificativa": "até 3 frases", "pendencias": "o que falta, ou vazio", "resumo": "...", "cqs": codtiporegistro ou null, "cqs_atualizacoes": [{{"id": "U1", "cqs": codtiporegistro}}], "atendimento_continuidade": número do atendimento que dará andamento ou null}}
+{{"pode_concluir": true|false, "confianca": 0.0-1.0, "justificativa": "até 3 frases", "pendencias": "o que falta, ou vazio", "resumo": "...", "cqs": codtiporegistro (OBRIGATÓRIO se pode_concluir=true; null se false), "cqs_atualizacoes": [{{"id": "U1", "cqs": codtiporegistro}}], "atendimento_continuidade": número do atendimento que dará andamento ou null}}
 
 O campo "resumo" é o texto que o analista vai registrar no atendimento, em português, objetivo, até 6 frases:
 - Se pode concluir: o que o cliente solicitou, o que foi feito e o resultado/confirmação (ou, na continuidade
@@ -1400,7 +1401,10 @@ def decidir(client, cfg, conn, at, inter, historico, catalogo, por_cod, exemplos
         # só o registro de atualização, sem texto a mais: decide sem chamar a IA (CQS pela modalidade e cidade)
         _u = atualizacoes[0] if atualizacoes else {}
         _cod = cqs_so_atualizacao(cfg, _u.get("modalidade"), local_cliente(cfg, at))
-        res = {"pode_concluir": True, "confianca": 0.95, "justificativa": "", "pendencias": "",
+        _sem_cidade = (not str(_u.get("modalidade") or "").startswith("remot")) and not local_cliente(cfg, at)
+        res = {"pode_concluir": True, "confianca": 0.95, "pendencias": "",
+               "justificativa": ("Cidade do cliente não cadastrada: CQS 60 (dentro de JF) por padrão; confira."
+                                 if _sem_cidade and _cod else ""),
                "resumo": resumo_atualizacao(_u), "cqs": _cod,
                "cqs_atualizacoes": [{"id": (x or _u).get("id", "U1"), "cqs": _cod}
                                     for x in (atualizacoes or [_u])] if _cod else []}
@@ -1482,9 +1486,27 @@ def decidir(client, cfg, conn, at, inter, historico, catalogo, por_cod, exemplos
         pode = False
         res["justificativa"] = ("[Bloqueado: há pendências listadas] " + str(res.get("justificativa") or "")).strip()
     cqs, secundarios = escolher_cqs(cfg, res, por_cod, pode, exclusivo, atualizacoes, aid)
-    if exclusivo and pode and not cqs:
-        _mod = atualizacoes[0]["modalidade"] if atualizacoes else ""
-        res["justificativa"] += " CQS não definido: o revisor escolhe o da atualização" + (f" ({_mod})." if _mod else ".")
+    # regra do gerente (30/11): aprovado SEMPRE tem CQS; reprovado NUNCA tem. "Sim" sem CQS válido: 2ª tentativa
+    # com o prompt curto; ainda sem CQS = "Não" com pendência (catálogo não configurado = sem trava)
+    if pode and not cqs and por_cod:
+        try:
+            rc, i, o = reclassificar_cqs(client, cfg, at, historico, catalogo, atualizacoes, prot,
+                                         res.get("resumo") or "")
+            tin, tout = tin + i, tout + o
+            res["cqs"] = rc.get("cqs")
+            res["cqs_atualizacoes"] = rc.get("cqs_atualizacoes") or res.get("cqs_atualizacoes") or []
+            cqs, secundarios = escolher_cqs(cfg, res, por_cod, pode, exclusivo, atualizacoes, aid)
+            if not cqs:
+                log.warning("Atend %s: 2ª tentativa de CQS sem código válido: %s", aid, str(rc)[:200])
+        except Exception as e:
+            log.warning("Atend %s: 2ª tentativa de CQS falhou: %s", aid, e)
+        if not cqs:
+            travar(res, ["CQS: a IA não definiu um CQS válido para este atendimento"], "aprovado sem CQS")
+            log.warning("Atend %s: IA disse concluir mas sem CQS válido; marcado como Não", aid)
+            pode = False
+    if not pode:
+        cqs, secundarios = None, []
+        res["cqs"], res["cqs_atualizacoes"] = None, []
     return {"res": res, "pode": pode, "conf": conf, "cqs": cqs, "secundarios": secundarios,
             "continuidade": continuidade, "tin": tin, "tout": tout}
 
@@ -1498,7 +1520,8 @@ analista DE FATO fez.
 CQS SECUNDÁRIO DE ATUALIZAÇÃO: para cada registro da seção "REGISTROS DE ATUALIZAÇÃO" (U1, U2...), escolha o código
 que corresponde àquela atualização (modalidade e tipo) e devolva em "cqs_atualizacoes"; sem registros, devolva [].
 Privacidade: dados ocultados aparecem como [CPF], [CLIENTE], [USUARIO_12]...; não tente adivinhar.
-Responda SOMENTE com JSON: {{"cqs": codtiporegistro ou null, "cqs_atualizacoes": [{{"id": "U1", "cqs": codtiporegistro}}]}}"""
+O atendimento já foi aprovado: "cqs" é OBRIGATÓRIO (um código do catálogo acima), nunca null.
+Responda SOMENTE com JSON: {{"cqs": codtiporegistro, "cqs_atualizacoes": [{{"id": "U1", "cqs": codtiporegistro}}]}}"""
 
 
 def reclassificar_cqs(client, cfg, at, historico, catalogo, atualizacoes=(), prot=None, resumo=""):
@@ -1567,7 +1590,10 @@ def escolher_cqs(cfg, res, por_cod, pode, exclusivo=None, atualizacoes=(), aid="
     _mod = (atualizacoes[0]["modalidade"] if exclusivo and atualizacoes else "")
     cqs = None
     for _c in (_cands if pode else []):
+        _cod_ia = _c
         _c = por_cod.get(str(_c)) if _c is not None else None
+        if _c is None and _cod_ia is not None and por_cod:
+            log.warning("Atend %s: IA sugeriu CQS %r, que não existe no catálogo; descartado", aid, _cod_ia)
         if _c and _pri is not None and str(_c["codtiporegistro"]) not in _pri:
             log.warning("Atend %s: IA sugeriu CQS %s, fora dos permitidos como principal; descartado",
                         aid, _c["codtiporegistro"])

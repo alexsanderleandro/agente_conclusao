@@ -139,11 +139,16 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
 - **Só registro de atualização** (`[agente] concluir_so_atualizacao = sim`, `classificar_so_atualizacao()`): todas as
   interações antes da 26 têm registro. 'puro' (nada além dos dados + "Ticket N", "Controle de atualização", "do
   sistema", "Atendimento finalizado") → "Sim" SEM chamar a IA: CQS por `[cqs] so_atualizacao` (remoto 65; presencial
-  60 dentro de JF / 59 fora, pela cidade; sem cidade = revisor escolhe) e resumo do próprio registro. 'extra' (OBS,
+  60 dentro de JF / 59 fora, pela cidade; sem cidade = 60 com aviso na justificativa, 30/11) e resumo do próprio registro. 'extra' (OBS,
   motivo, imagem) → IA, "Sim" salvo pendência real no texto a mais (falta de confirmação nunca conta). Contato,
   confirmação e 2ª revisão não se aplicam; RDM pendente continua travando. CQS da atualização vira o principal (sem
   secundário repetido) e precisa bater com a modalidade (`cqs_combina_modalidade`). `avaliacoes.so_atualizacao`
   1 = puro, 2 = extra, 0 = não (NULL = antes da regra → "Não" pendente é refeito uma vez). Histórico: 44 puro + 5 extra.
+- **CQS obrigatório no "Sim", proibido no "Não"** (regra do gerente, 30/11; caso 1027: "Não" virado "Sim" pela
+  verificação da confirmação saiu sem CQS): no fim do `decidir`, "Sim" sem CQS válido (vazio ou fora do catálogo; o
+  `escolher_cqs` agora loga o código descartado) tem 2ª tentativa com `reclassificar_cqs`; ainda sem CQS = "Não" com
+  pendência "CQS: a IA não definiu um CQS válido" (`[Bloqueado: aprovado sem CQS]`). "Não" sai sempre sem CQS e sem
+  secundários. Catálogo não configurado = sem trava. O prompt e o `SYSTEM_CQS` dizem que o CQS é obrigatório.
 - **CQS**: principal só quando "Sim"; secundário por registro de atualização (analista do registro; repetido no texto
   do pedido de revisão conta uma vez). Registro com 2+ analistas ("Analista: Alexandre - Heberty", "A / B", "A e B"; 19/11, reprovação do gerente):
   CADA analista recebe o seu CQS secundário (`nomes_analistas`, um item U por nome em `extrair_atualizacoes`; o hífen
