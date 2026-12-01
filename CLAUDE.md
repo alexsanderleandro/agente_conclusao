@@ -86,7 +86,7 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   essa sequência a nota fechou"), ou resultado conferido no sistema dele ("nota transmitida com sucesso"); (c) o cliente
   dizer que resolveu sozinho/não precisa mais; (d) DÚVIDA pura respondida de forma clara ("a dúvida do cliente foi
   esclarecida"); (e) monitoramento encerrado porque o erro não voltou ("não foi mais apresentado erro após a
-  atualização", 537); (f) ficha de visita/OS assinada pelo cliente (554; ficha da rede com "Assinada" no nome do
+  atualização", 537); (f) (g) CAUSA EXTERNA identificada e informada (01/12, caso 1-1591508: destinatário com pendência na SEFAZ; só o cliente/terceiro resolve e o registro diz qual foi a causa); ficha de visita/OS assinada pelo cliente (554; ficha da rede com "Assinada" no nome do
   arquivo vai com "(arquivo marcado como assinada)" no cabeçalho, sem o nome). Ressalva leve do cliente também vale
   ("aparentemente resolveu sim", "a princípio deu tudo certo": 485, 28/10). Exceção: PEDIDO NEGADO (`_CONF_PEDIDO_NEGADO`, item próprio no prompt + 1º critério do
   `[agente] criterio_conclusao`): pedido do cliente cuja resposta foi "não é possível"/"terá de ser manual"/RDM de
@@ -167,6 +167,11 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   de Juiz de Fora" (`[cqs] cidade_local`). Catálogo mudou → só o CQS dos "Sim" pendentes é refeito com prompt curto
   (`reclassificar_cqs`/`refazer_so_cqs`, análise mantida). Exemplos de CQS valem enquanto os códigos existirem
   (`codigos_vigentes`), não pela assinatura do catálogo.
+- **CQS 54 da DLL e 57 restrito** (01/12, reprovações de 1042, 1069 e 1073; `[cqs] regras`): REGISTRAR DLL (regsvr32,
+  "registro no CMD") = 54 pelo catálogo (atualizar/trocar DLL = 55); 57 só com análise técnica detalhada de incidente de
+  impacto, implantação, treinamento, análise fiscal/contábil, TEF; simular erro + abrir RDM, aplicar SQL do desenvolvimento
+  ou entregar RDM na atualização = 55. O mini acerta 1042/1073 (oscila) e erra o 1069; o gpt-4.1 acerta os três.
+  Painel 90 casos: 81% = 81%, Sim indevido 10 → 7, CQS 26/29 → 27/29.
 - **2ª revisão desligada** (`[agente] segunda_revisao = nao`, 16/10): em produção mudou 1 em ~256 "Sim", nos testes
   errou 12 de 17 mudanças e custava ~40% dos tokens (gpt-4.1). Comparar: `testar.py --com-revisao`.
 - **Temperatura** (`[agente] temperatura = 0`, 16/10): respostas estáveis (com o padrão 1,0, 21 de 90 casos mudavam

@@ -172,7 +172,7 @@ regras =
       O cliente conseguir ou confirmar DEPOIS da orientação do analista NÃO é ter resolvido por conta própria.
       Fora isso, 54 só quando o analista NÃO auxiliou o cliente no sistema: resposta sobre assunto fora do sistema
       da empresa, andamento dado por outro analista. Se o analista analisou, orientou, mostrou como fazer, acessou
-      remoto, testou/simulou, explicou ou ajustou algo, NÃO é 54: é no mínimo 55 (houve esforço do analista).
+      remoto, testou/simulou, explicou ou ajustou algo, NÃO é 54: é no mínimo 55 (houve esforço do analista), EXCETO registro de DLL e criação de atalho, que o catálogo põe no 54.
       Atualização ou instalação de MÓDULO pedida pelo cliente (ex.: atualizar o CSSecretaria) é no mínimo 55.
       Também é 54 quando o registro NÃO descreve nenhuma ação do analista no sistema: o cliente resolveu depois que
       o analista só retornou o contato ou perguntou se o problema persistia ("ainda persiste?"), a causa foi externa
@@ -180,6 +180,12 @@ regras =
       serial/liberação de versão a outra pessoa. Nesses casos não escreva "após o suporte" no resumo.
       Criar link ou atalho de módulo ou sistema na área de trabalho também é 54. Se o cliente já tinha resolvido
       a demanda quando o analista retornou, explicar depois a provável causa não tira o 54.
+      REGISTRAR DLL (regsvr32, "efetuado o registro no CMD", "registro das DLLs") é 54, mesmo que resolva erro na
+      abertura do sistema (caso 1069, 01/12). Já ATUALIZAR/TROCAR uma DLL ou arquivo é 55.
+    - CQS 57 SÓ com análise técnica DETALHADA, descrita no registro, de incidente com impacto importante no processo
+      do cliente, ou implantação, treinamento, análise fiscal/contábil, TEF. Simular o erro e abrir RDM, aplicar
+      correção ou instrução SQL fornecida pelo desenvolvimento (erro já conhecido com solução padrão) ou entregar a
+      RDM na atualização NÃO é 57: é 55 (casos 1042 e 1073, 01/12). Na dúvida entre 55/56 e 57, NÃO use 57: RDM aberta ou vinculada não aumenta a complexidade.
     - CQS 56: configuração do SQL Server ou do servidor (habilitar protocolos TCP/IP e Pipes Nomeados, instância,
       porta, serviço do SQL, acesso das estações ao banco depois de formatar/trocar o servidor) é 56, como
       "Instalação de SQL e sistema no servidor"/"Migração de servidor"; o "ajuste de configuração simples no
