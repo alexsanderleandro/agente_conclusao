@@ -180,6 +180,14 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   1-1579166; 165 de 165 imagens com o ponto achado); (3) item (g) da confirmação exige a causa apurada: só orientar
   a procurar a TI/terceiro não vale (1-1591352). Erros que sobram no painel: trava de contato em casos que o gerente
   avaliou em outubro, antes da regra (1584523, 360463, 9316615), e rótulos de outubro que o ERP depois concluiu.
+- **Revisões de 02/12** (gerente): (1) contato com o cliente PELO NOME na conclusão libera a trava de contato:
+  "Em contato com a Aline ela confirmou que..." (`cliente_confirmou_na_conclusao`: nome de quem foi contato do cliente
+  em alguma interação + confirmou/validou/testou, no pedido de revisão ou na interação de conclusão; caso 992). "O
+  cliente confirmou" sem dizer com quem NÃO libera (534, 1007 mantidos "Não"); simulação nos 94 "Não" por contato
+  revisados: só o 992 muda. (2) `[cqs] regras`: cliente desistiu DEPOIS que o analista abriu RDM = 55, não 54 (1093).
+  (3) `criterio_conclusao`: MENSAGEM DE ERRO do sistema resolvida por outro caminho (contorno) sem RDM = "Não" com
+  pendência "RDM: ...", com o exemplo do 1136 (erro "Referência de objeto" ao cancelar NFS, nota cancelada pela
+  consulta da situação); sem o exemplo concreto o gpt-4.1 continuava "Sim". Erro de dado/cadastro/serviço externo não.
 - **Base para ajuste fino** (02/12, passo 1): tabela `entradas` (avaliacao_id, atendimento_id, entrada, versao_prompt,
   gravado_em) guarda a mensagem do usuário que foi à IA (histórico, OCR, áudios, fichas, RDMs, citados), já mascarada
   e pseudonimizada; o mapa dos pseudônimos NÃO é gravado. Regras e exemplos (system) ficam de fora: a `versao_prompt`

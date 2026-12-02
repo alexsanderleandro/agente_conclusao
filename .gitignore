@@ -1,31 +1,99 @@
-# credenciais (conn_string, chaves de IA e senha SMTP cifradas) e a chave que as decifra;
+# =====================================================================================================
+# NUNCA subir: credenciais, dados do ERP/clientes (LGPD), saídas do agente. Repositório PÚBLICO.
+# Antes de commitar: git status (nunca "git add -A" sem conferir).
+# =====================================================================================================
+
+# --- credenciais (conn_string, chaves de IA e senha SMTP cifradas) e a chave que as decifra ---
 # config*.ini pega também cópias como "config - Copia.ini" (o config.ini.example continua no git)
 config*.ini
+!config.ini.example
 config.ini.tmp
 chave_mestra.key
+chave_mestra*
 
-# chaves e segredos soltos: arquivos com chave de API (ex.: "sk-proj-....txt"), .env, certificados
+# --- chaves e segredos soltos: arquivo com chave de API ("sk-proj-....txt"), .env, certificados ---
 sk-*
 *.key
 *.pem
 *.pfx
+*.p12
+*.cer
+*.crt
+id_rsa*
+id_ed25519*
 .env
 .env.*
 *secret*
 *segredo*
 *senha*
+*credenciais*
+*credentials*
 .streamlit/secrets.toml
 *.bundle
 
-# dados locais do agente (decisões do analista, logs)
+# --- dados locais do agente (decisões do gerente, histórico mascarado, logs) ---
 avaliacoes.db
 avaliacoes.db-*
-agente.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+!regras_bkp/alteracoes.log
 ultimo_usuario.txt
 relatorios/
 dados_treino/
 
-# python
+# --- dados de clientes e exportações (fichas, áudios, planilhas, conjuntos de treino) ---
+*.pdf
+*.ogg
+*.opus
+*.mp3
+*.wav
+*.m4a
+*.csv
+*.xlsx
+*.xls
+*.jsonl
+
+# --- modelos de IA baixados (whisper, modelo local do passo 4) ---
+models/
+modelos/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.onnx
+
+# --- backups e compactados (podem levar qualquer coisa acima) ---
+*.bak
+*.bkp
+*.orig
+*~
+*.zip
+*.7z
+*.rar
+backup*/
+
+# --- Claude Code: configurações locais da máquina ---
+.claude/settings.local.json
+.claude/*.local.*
+
+# --- python ---
 __pycache__/
 *.pyc
 .venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+
+# --- sistema e editores ---
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

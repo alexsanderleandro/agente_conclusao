@@ -67,6 +67,14 @@ criterio_conclusao =
     - Se o registro mostra que o SISTEMA deixou o usuário informar/configurar além do que suporta (ex.: "permite até dois e-mails, mas
       estavam configurados três"), é falha do sistema: NÃO concluir só porque o analista ajustou a configuração e o cliente confirmou;
       exige RDM aberta (pendência "RDM: ..."). Regra do gerente, caso 906.
+    - Se o cliente relatou uma MENSAGEM DE ERRO do próprio sistema (ex.: "Referência de objeto não definida para uma
+      instância de um objeto", exceção, erro inesperado ao gravar/cancelar/emitir) e o problema foi resolvido por OUTRO
+      CAMINHO, sem corrigir a causa do erro, é falha do sistema: NÃO concluir, mesmo que o cliente tenha obtido o
+      resultado. Ex.: erro "Referência de objeto..." ao cancelar a NFS; o analista orientou consultar a situação no
+      Gerenciamento de Documentos e a nota passou a Cancelada: a nota foi cancelada, mas a rotina de cancelamento
+      continua dando erro (é um contorno). Pendência "RDM: abrir RDM para corrigir o erro (ou citar a RDM já
+      aberta)". Regras 8 e 9; caso 1136, gerente, 02/12. Erro causado por dado/cadastro/configuração do cliente ou
+      por serviço externo (SEFAZ, prefeitura, internet, certificado vencido) NÃO é isso.
 
 ; qualidade do registro: o revisor devolve quando o registro não diz o que foi feito (edite à vontade)
 criterio_registro =
@@ -169,6 +177,8 @@ regras =
     - CQS 54: cliente informou que NÃO PRECISA ou NÃO QUER MAIS o suporte (desistiu, não quer seguir, já resolveu
       por conta própria ou com a TI dele, sem ser pela orientação do analista; ex.: "ao retornar a ligação, o
       cliente informou que já resolveu"): conclua com 54, mesmo que o analista tenha analisado ou orientado antes.
+      EXCEÇÃO: se o analista ABRIU RDM para o pedido (mesmo que depois cancelada porque o cliente desistiu), é no
+      mínimo 55: houve análise e abertura de RDM (caso 1093, gerente, 02/12).
       O cliente conseguir ou confirmar DEPOIS da orientação do analista NÃO é ter resolvido por conta própria.
       Fora isso, 54 só quando o analista NÃO auxiliou o cliente no sistema: resposta sobre assunto fora do sistema
       da empresa, andamento dado por outro analista. Se o analista analisou, orientou, mostrou como fazer, acessou

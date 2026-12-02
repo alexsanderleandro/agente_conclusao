@@ -492,6 +492,29 @@ def cliente_dispensou(rows, analista=None, internos=frozenset()):
     return any(_DISPENSA.search(limpar(rows[i].get("texto"))) for i in idx)
 
 
+def cliente_confirmou_na_conclusao(rows, analista=None, internos=frozenset()):
+    """A conclusão (o pedido de revisão ou a interação de conclusão) registra o contato com uma pessoa do cliente
+    PELO NOME e a confirmação dela ("Em contato com a Aline ela confirmou que após a atualização a emissão ... foi
+    realizada"): vale como conclusão com o cliente, seja qual for o contato registrado (gerente, caso 992 de 02/12).
+    O nome precisa ser de quem foi contato do cliente em alguma interação; "o cliente confirmou" sem dizer com quem
+    NÃO libera (534 e 1007 o gerente manteve "Não"). Simulação nos 94 "Não" por contato revisados: só o 992 muda."""
+    nomes = set()
+    for r in rows:
+        ct = r.get("contato")
+        if ct and classificar_contato(ct, (r.get("autor"), analista), internos) == "cliente":
+            p = _partes(ct)
+            if p and len(p[0]) >= 3:
+                nomes.add(p[0])
+    if not nomes:
+        return False
+    alvo = "(?:" + "|".join(re.escape(n) for n in sorted(nomes)) + ")"
+    pad = re.compile(r"(?i)\b(?:em\s+(?:contato|conversa|liga\w+|atendimento)\s+(?:telef\w+\s+)?com|conversando\s+com|"
+                     r"falei\s+com|liguei\s+(?:para|pra))\s+(?:o\s+|a\s+)?(?:sr\.?\s+|sra\.?\s+)?" + alvo
+                     + r"\b[^.]{0,60}?\b(?:confirm\w+|validou|testou)")
+    idx = {_indice_pedido(rows), _indice_conclusao(rows, analista, internos)} - {None}
+    return any(pad.search(_norm(limpar(rows[i].get("texto")))) for i in idx)
+
+
 def print_do_cliente_na_conclusao(rows, prot, analista=None, internos=frozenset()):
     """O analista anexou na conclusão (o pedido de revisão ou a interação de conclusão) um print de conversa do
     WhatsApp em que o cliente confirma o resultado ou agradece (privacidade.confirma_resultado; um "ok" solto não
@@ -1916,7 +1939,8 @@ def ciclo(cfg, lite, client, manual=False):
                 # print de conversa com fala do cliente anexado na conclusão: comprova que ela foi com o cliente;
                 # cliente que dispensou o suporte: conclui com CQS 54 mesmo sem o cliente como contato (gerente)
                 if bloq_contato and (print_do_cliente_na_conclusao(inter, prot, at.get("analista"), _internos)
-                                     or cliente_dispensou(inter, at.get("analista"), _internos)):
+                                     or cliente_dispensou(inter, at.get("analista"), _internos)
+                                     or cliente_confirmou_na_conclusao(inter, at.get("analista"), _internos)):
                     bloq_contato, contato_concl = False, "cliente"
                 # só o CQS precisa ser refeito (catálogo mudou, ou "Sim" antigo sem CQS): prompt curto, análise mantida
                 if (ult and ult[0] == len(inter) and ult[3] == len(arquivos) and ult[4] == len(audios_pasta)
