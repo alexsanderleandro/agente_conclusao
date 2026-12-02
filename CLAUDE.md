@@ -180,6 +180,33 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   1-1579166; 165 de 165 imagens com o ponto achado); (3) item (g) da confirmação exige a causa apurada: só orientar
   a procurar a TI/terceiro não vale (1-1591352). Erros que sobram no painel: trava de contato em casos que o gerente
   avaliou em outubro, antes da regra (1584523, 360463, 9316615), e rótulos de outubro que o ERP depois concluiu.
+- **Base para ajuste fino** (02/12, passo 1): tabela `entradas` (avaliacao_id, atendimento_id, entrada, versao_prompt,
+  gravado_em) guarda a mensagem do usuário que foi à IA (histórico, OCR, áudios, fichas, RDMs, citados), já mascarada
+  e pseudonimizada; o mapa dos pseudônimos NÃO é gravado. Regras e exemplos (system) ficam de fora: a `versao_prompt`
+  identifica. `avaliar` põe `res["_entrada"]`, `decidir` devolve `entrada`, `gravar_entrada` grava no ciclo e o
+  `refazer_so_cqs` copia para a linha nova. Só registro de atualização 'puro' (sem IA) não gera entrada.
+  `[aprendizado] gravar_entrada = nao` desliga. Próximos passos: conjunto de treino desde 12/11 + devoluções do ERP,
+  ajuste fino do gpt-4.1-mini comparado no `testar.py --painel`; depois, se valer, modelo aberto local.
+- **Conjunto de treino** (02/12, passo 2; `dataset.py`, saída em `dados_treino/`, fora do git): JSONL de chat da OpenAI
+  (system + entrada do caso + JSON-alvo) com as decisões do gerente no painel e as devoluções do ERP fora do painel,
+  desde `--desde` (padrão 20/10: só 26 "Não" do gerente desde 12/11). Entrada da tabela `entradas` ou remontada do
+  ERP com `agente.montar_entrada` (extraída do `avaliar`; sem fichas/áudios da pasta, como o testar.py). Alvo: IA
+  aceita = resposta dela; rejeitada = motivo do gerente na justificativa/pendência e o texto da 26 no resumo; CQS =
+  o certo do gerente (ou o do ERP); secundários pela regra `cqs_so_atualizacao`. Tudo passa por `prot.proteger`.
+  Fora do treino (`--holdout`): os casos da rodada de prova `2026-12-01T16:44:22` (painel de 90, gpt-4.1) + amostra
+  atual do painel; `--holdout todas` tira todas as rodadas (437 atendimentos, só 42 "Não" sobram, contra 115).
+  `--proporcao 3` (máx. 3 Sim por Não), `--validacao 0.1` estratificada, `--system curto` (o completo tem ~7.300
+  tokens por exemplo, >80% do custo), `--listar`, `--max N`. Gera também `casos_*.csv` e `resumo_*.txt`.
+  Cuidado: rótulos de outubro seguem regras antigas (ex.: "Não" por contato/confirmação que hoje concluiria) e o
+  OCR leva razões sociais de terceiros sem máscara (já acontece em produção).
+- **Ajuste fino** (02/12, passo 3; `ajuste_fino.py`): treino com `dataset.py --system curto` (decisão do usuário: ~0,3 M
+  tokens por época contra ~2,9 M do completo). Modelo `ft:...` (`agente.modelo_ajustado`) recebe o `SYSTEM_CURTO`
+  (agora em `agente.py`, o `dataset.py` importa) sem regras, catálogo nem exemplos; as chamadas auxiliares (CQS,
+  verificação, 2ª revisão) usam o modelo base dele (`modelo_auxiliar`). Travas do código (contato, RDM, CQS etc.)
+  continuam valendo. `ajuste_fino.py --usuario alex` sobe o treino/validação mais recentes e cria o job
+  (`dados_treino/jobs.jsonl`); `--status` acompanha. Comparar: `testar.py --repetir 2026-12-01T16:44:22 --modelo ft:...`.
+  **02/12: a OpenAI recusou o job (403 `training_not_available`: está encerrando o ajuste fino self-service).**
+  Caminho que sobra: modelo aberto local (passo 4) com o mesmo conjunto, ou outro provedor que aceite ajuste fino.
 - **2ª revisão desligada** (`[agente] segunda_revisao = nao`, 16/10): em produção mudou 1 em ~256 "Sim", nos testes
   errou 12 de 17 mudanças e custava ~40% dos tokens (gpt-4.1). Comparar: `testar.py --com-revisao`.
 - **Temperatura** (`[agente] temperatura = 0`, 16/10): respostas estáveis (com o padrão 1,0, 21 de 90 casos mudavam

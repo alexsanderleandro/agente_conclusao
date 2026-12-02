@@ -254,6 +254,9 @@ mapear_unidade =
 ;   próxima iteração "Conclusão revisada." = concluído (+ CQS lançado) | outra coisa = devolvido ao analista
 ; Importação incremental a cada ciclo. Carga inicial: python historico.py --importar --meses 12
 importar_historico = sim
+; grava o caso como a IA leu (mascarado e pseudonimizado, sem o mapa dos nomes) na tabela entradas, 1 por
+; avaliação: base para treino/ajuste fino de um modelo com as revisões do gerente (02/12/2026)
+gravar_entrada = sim
 meses_historico = 6
 ; Exemplos escolhidos por SEMELHANÇA com o atendimento atual (em vez de só os mais recentes)
 usar_similares = sim

@@ -93,6 +93,10 @@ def init_sqlite(path):
         except sqlite3.OperationalError:
             pass
     migracoes.migrar(con)   # revisões antigas -> análise e CQS separados
+    # o caso como a IA leu (mascarado), 1 por avaliação: base para treino/ajuste fino (02/12)
+    con.execute("""CREATE TABLE IF NOT EXISTS entradas(
+            avaliacao_id INTEGER PRIMARY KEY, atendimento_id TEXT, entrada TEXT, versao_prompt TEXT,
+            gravado_em TEXT)""")
     con.execute("CREATE INDEX IF NOT EXISTS ix_at ON avaliacoes(atendimento_id)")
     con.execute(
         """CREATE TABLE IF NOT EXISTS execucoes(
@@ -1189,9 +1193,32 @@ def bloco_cqs_completo(cfg, catalogo=()):
     return _bloco
 
 
+SYSTEM_CURTO = """Você revisa atendimentos de suporte do ERP da CEOSoftware enviados para revisão de conclusão e decide
+se podem ser concluídos, seguindo as regras da empresa, e qual o CQS (classificação do atendimento).
+Dados pessoais aparecem como marcadores ([CLIENTE], [USUARIO_n], [CONTATO_CLIENTE_n], [CPF]...); use-os como estão.
+Responda SOMENTE com JSON:
+{"pode_concluir": true|false, "confianca": 0.0-1.0, "justificativa": "até 3 frases", "pendencias": "o que falta, ou vazio", "resumo": "...", "cqs": codtiporegistro ou null, "cqs_atualizacoes": [{"id": "U1", "cqs": codtiporegistro}], "atendimento_continuidade": número ou null}"""
+
+
+def modelo_ajustado(modelo):
+    """Modelo do ajuste fino da OpenAI ("ft:gpt-4.1-mini-2025-04-14:org:ceo-revisao:id"): foi treinado com o
+    SYSTEM_CURTO (dataset.py --system curto), as regras e o catálogo ficaram nos pesos."""
+    return str(modelo or "").startswith("ft:")
+
+
+def modelo_auxiliar(cfg, chave=None):
+    """Modelo das chamadas auxiliares (CQS, verificação, 2ª revisão): a chave do ini, senão o principal; se o
+    principal é ajustado, o modelo base dele (o ajustado só sabe responder no formato da avaliação)."""
+    m = (cfg.get("agente", chave, fallback="").strip() if chave else "") or cfg["agente"]["modelo"]
+    return m.split(":")[1] if modelo_ajustado(m) else m
+
+
 def montar_system(cfg, catalogo=(), exemplos=""):
     """Prompt de sistema da avaliação. Tudo antes dos exemplos é igual em todas as chamadas do ciclo
-    (o provedor aproveita do cache); os exemplos, que mudam por atendimento, ficam no fim."""
+    (o provedor aproveita do cache); os exemplos, que mudam por atendimento, ficam no fim.
+    Modelo ajustado: o SYSTEM_CURTO com que foi treinado, sem exemplos."""
+    if modelo_ajustado(cfg["agente"].get("modelo")):
+        return SYSTEM_CURTO
     _bloco = bloco_cqs_completo(cfg, catalogo)
     return SYSTEM.format(criterio=cfg["agente"]["criterio_conclusao"],
                          criterio_registro=cfg.get("agente", "criterio_registro", fallback="").strip()
@@ -1235,9 +1262,9 @@ def local_cliente(cfg, at):
     return "dentro" if cidade == _norm(c_ref) and (not uf or not uf_ref.strip() or uf == _norm(uf_ref)) else "fora"
 
 
-def avaliar(client, cfg, atendimento, historico, catalogo=(), exemplos="", prot=None, fichas_txt="", audios_txt="",
-            atualizacoes=(), rdms_txt="", citados_txt="", so_atualizacao_txt=""):
-    system = montar_system(cfg, catalogo, exemplos)
+def montar_entrada(cfg, atendimento, historico, prot=None, fichas_txt="", audios_txt="", atualizacoes=(),
+                   rdms_txt="", citados_txt="", so_atualizacao_txt=""):
+    """A mensagem do usuário que vai para a IA (o caso, já protegido). Usada pelo avaliar e pelo dataset.py."""
     assunto, cliente = atendimento.get("assunto", ""), atendimento.get("cliente", "")
     if prot:
         assunto, cliente = prot.proteger(assunto), prot.proteger(cliente)
@@ -1264,6 +1291,14 @@ def avaliar(client, cfg, atendimento, historico, catalogo=(), exemplos="", prot=
         user += f"\n\n{citados_txt}"
     if so_atualizacao_txt:
         user += f"\n\n{so_atualizacao_txt}"
+    return user
+
+
+def avaliar(client, cfg, atendimento, historico, catalogo=(), exemplos="", prot=None, fichas_txt="", audios_txt="",
+            atualizacoes=(), rdms_txt="", citados_txt="", so_atualizacao_txt=""):
+    system = montar_system(cfg, catalogo, exemplos)
+    user = montar_entrada(cfg, atendimento, historico, prot, fichas_txt, audios_txt, atualizacoes, rdms_txt,
+                          citados_txt, so_atualizacao_txt)
     max_tok = cfg.getint("agente", "max_tokens_resposta", fallback=800)
     texto, tin, tout = llm.chamar(cfg["agente"]["provider"], client, cfg["agente"]["modelo"],
                                   system, user, max_tok, temperatura=temperatura(cfg))
@@ -1274,6 +1309,7 @@ def avaliar(client, cfg, atendimento, historico, catalogo=(), exemplos="", prot=
     if prot:  # devolve os nomes reais só aqui, localmente
         for k in ("resumo", "justificativa", "pendencias"):
             res[k] = prot.pseudo.reidentificar(res.get(k))
+    res["_entrada"] = user   # o caso como a IA leu (mascarado/pseudonimizado), para a tabela entradas
     return res, tin, tout
 
 
@@ -1320,7 +1356,7 @@ def segunda_revisao(client, cfg, atendimento, historico, prot=None, fichas_txt="
         user += f"\n\nÁUDIOS:\n{audios_txt}"
     if rdms_txt:
         user += f"\n\n{rdms_txt}"
-    modelo = cfg.get("agente", "modelo_revisao", fallback="").strip() or cfg["agente"]["modelo"]
+    modelo = modelo_auxiliar(cfg, "modelo_revisao")
     texto, tin, tout = llm.chamar(cfg["agente"]["provider"], client, modelo, system, user, 600,
                                   temperatura=temperatura(cfg))
     m = re.search(r"\{.*\}", texto, re.S)
@@ -1365,7 +1401,7 @@ def verificar_confirmacao(client, cfg, atendimento, historico, prot=None, fichas
         user += f"\n\nFICHAS DE VISITA:\n{fichas_txt}"
     if audios_txt:
         user += f"\n\nÁUDIOS:\n{audios_txt}"
-    modelo = cfg.get("agente", "modelo_verificacao", fallback="").strip() or cfg["agente"]["modelo"]
+    modelo = modelo_auxiliar(cfg, "modelo_verificacao")
     texto, tin, tout = llm.chamar(cfg["agente"]["provider"], client, modelo,
                                   SYSTEM_VERIFICA.format(vale=_CONF_VALE), user, 300, temperatura=temperatura(cfg))
     m = re.search(r"\{.*\}", texto, re.S)
@@ -1560,7 +1596,17 @@ def decidir(client, cfg, conn, at, inter, historico, catalogo, por_cod, exemplos
         cqs, secundarios = None, []
         res["cqs"], res["cqs_atualizacoes"] = None, []
     return {"res": res, "pode": pode, "conf": conf, "cqs": cqs, "secundarios": secundarios,
-            "continuidade": continuidade, "tin": tin, "tout": tout}
+            "continuidade": continuidade, "tin": tin, "tout": tout, "entrada": res.pop("_entrada", None)}
+
+
+def gravar_entrada(lite, cfg, avaliacao_id, aid, entrada, versao):
+    """Guarda o caso como a IA leu (já mascarado e pseudonimizado; o mapa dos pseudônimos não é gravado), para
+    montar base de treino/ajuste fino com as revisões do gerente. [aprendizado] gravar_entrada = nao desliga."""
+    if not entrada or not cfg.getboolean("aprendizado", "gravar_entrada", fallback=True):
+        return
+    lite.execute("INSERT OR REPLACE INTO entradas(avaliacao_id, atendimento_id, entrada, versao_prompt, gravado_em) "
+                 "VALUES (?,?,?,?,?)", (avaliacao_id, aid, entrada, versao,
+                                        datetime.now().isoformat(timespec="seconds")))
 
 
 SYSTEM_CQS = """Você escolhe o CQS (pontuação de qualidade) de um atendimento de suporte de um ERP que JÁ foi avaliado
@@ -1590,7 +1636,7 @@ def reclassificar_cqs(client, cfg, at, historico, catalogo, atualizacoes=(), pro
         user += "\n\nREGISTROS DE ATUALIZAÇÃO:\n" + "\n".join(
             f"{u['id']}: tipo={u['tipo'] or '?'} | data={u['data'] or '?'} | analista={_p(u['analista']) or '?'}"
             f" | modalidade={u['modalidade'] or 'não informada'}" for u in atualizacoes)
-    texto, tin, tout = llm.chamar(cfg["agente"]["provider"], client, cfg["agente"]["modelo"],
+    texto, tin, tout = llm.chamar(cfg["agente"]["provider"], client, modelo_auxiliar(cfg),
                                   SYSTEM_CQS.format(cqs_bloco=bloco_cqs_completo(cfg, catalogo)), user, 300,
                                   temperatura=temperatura(cfg))
     m = re.search(r"\{.*\}", texto, re.S)
@@ -1609,7 +1655,7 @@ def refazer_so_cqs(lite, cfg, client, at, aid, historico, catalogo, por_cod, atu
     cqs, secundarios = escolher_cqs(cfg, r, por_cod, True, exclusivo, atualizacoes, aid)
     novo_cod, cod_ant = (str(cqs["codtiporegistro"]) if cqs else None), ant.get("cqs_cod")
     mesmo = novo_cod == cod_ant
-    ant.pop("id", None)
+    id_ant = ant.pop("id", None)
     ant.update({
         "cliente": at.get("cliente"), "assunto": at.get("assunto"), "analista": at.get("analista"),
         "cqs_cod": novo_cod, "cqs_nome": limpar(cqs.get("nometiporegistro")) if cqs else None,
@@ -1624,6 +1670,9 @@ def refazer_so_cqs(lite, cfg, client, at, aid, historico, catalogo, por_cod, atu
     cols = list(ant)
     lite.execute(f"INSERT INTO avaliacoes({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                  [ant[c] for c in cols])
+    lite.execute("INSERT OR REPLACE INTO entradas(avaliacao_id, atendimento_id, entrada, versao_prompt, gravado_em) "
+                 "SELECT last_insert_rowid(), atendimento_id, entrada, versao_prompt, gravado_em FROM entradas "
+                 "WHERE avaliacao_id = ?", (id_ant,))   # a análise (e o caso lido) é a mesma
     lite.commit()
     log.info("Atend %s: só o CQS foi refeito (análise mantida): %s -> %s", aid, cod_ant or "sem CQS",
              novo_cod or "sem CQS")
@@ -1936,6 +1985,11 @@ def ciclo(cfg, lite, client, manual=False):
                      # só registro de atualização: 1 = só ele, 2 = com texto a mais, 0 = não (NULL = antes da regra)
                      {"puro": 1, "extra": 2}.get(exclusivo, 0), _versao),
                 )
+                try:
+                    gravar_entrada(lite, cfg, lite.execute("SELECT last_insert_rowid()").fetchone()[0], aid,
+                                   dec.get("entrada"), _versao)
+                except Exception as e:   # nunca derruba o ciclo
+                    log.warning("Atend %s: entrada não gravada: %s", aid, e)
                 lite.commit()
                 log.info("Atend %s -> concluir=%s conf=%.2f cqs=%s imagens_ocr=%d", aid, pode, conf,
                          cqs["codtiporegistro"] if cqs else "-", prot.imagens_lidas)

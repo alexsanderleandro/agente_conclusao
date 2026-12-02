@@ -23,6 +23,7 @@ avaliacoes.db-*
 agente.log
 ultimo_usuario.txt
 relatorios/
+dados_treino/
 
 # python
 __pycache__/
