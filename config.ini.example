@@ -179,6 +179,8 @@ regras =
       cliente informou que já resolveu"): conclua com 54, mesmo que o analista tenha analisado ou orientado antes.
       EXCEÇÃO: se o analista ABRIU RDM para o pedido (mesmo que depois cancelada porque o cliente desistiu), é no
       mínimo 55: houve análise e abertura de RDM (caso 1093, gerente, 02/12).
+      Também é no mínimo 55 se o analista EXECUTOU algo no sistema para atender o pedido antes da desistência (ex.:
+      excluir a nota e inutilizar a numeração: caso 1209, gerente, 04/12).
       O cliente conseguir ou confirmar DEPOIS da orientação do analista NÃO é ter resolvido por conta própria.
       Fora isso, 54 só quando o analista NÃO auxiliou o cliente no sistema: resposta sobre assunto fora do sistema
       da empresa, andamento dado por outro analista. Se o analista analisou, orientou, mostrou como fazer, acessou
@@ -188,6 +190,9 @@ regras =
       o analista só retornou o contato ou perguntou se o problema persistia ("ainda persiste?"), a causa foi externa
       (internet, rede, energia, equipamento do cliente) e ele voltou a usar sozinho, ou o analista só repassou um
       serial/liberação de versão a outra pessoa. Nesses casos não escreva "após o suporte" no resumo.
+      Acessar (remoto) só para tentar de novo e o problema NÃO se repetir, sem corrigir, ajustar nem orientar nada, também
+      é 54: o analista não fez nada (caso 1268, gerente, 07/12). REINSTALAR ou instalar o sistema no computador do
+      cliente é 55, mesmo que a causa tenha sido do Windows ou da TI dele (caso 1315, gerente, 09/12).
       Criar link ou atalho de módulo ou sistema na área de trabalho também é 54. Se o cliente já tinha resolvido
       a demanda quando o analista retornou, explicar depois a provável causa não tira o 54.
       REGISTRAR DLL (regsvr32, "efetuado o registro no CMD", "registro das DLLs") é 54, mesmo que resolva erro na

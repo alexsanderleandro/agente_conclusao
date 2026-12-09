@@ -188,6 +188,11 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   (3) `criterio_conclusao`: MENSAGEM DE ERRO do sistema resolvida por outro caminho (contorno) sem RDM = "Não" com
   pendência "RDM: ...", com o exemplo do 1136 (erro "Referência de objeto" ao cancelar NFS, nota cancelada pela
   consulta da situação); sem o exemplo concreto o gpt-4.1 continuava "Sim". Erro de dado/cadastro/serviço externo não.
+- **Revisões de 04 a 09/12** (gerente, só CQS, `[cqs] regras`, NÃO testado com IA): desistência com ação do analista no
+  sistema (excluir nota e inutilizar numeração) = 55, não 54 (1209); acessar só para tentar de novo e o problema não
+  se repetir, sem ajuste, = 54 (1268, vigiar excesso de 54); reinstalar/instalar o sistema = 55 mesmo com causa no
+  Windows/TI do cliente (1315). Caso 1097 (rejeitado em 03/12: "a cliente realizou os testes e confirmou" com a 26 do
+  analista como contato) NÃO virou regra: o 1036, com o mesmo texto, o gerente tinha mantido "Não" em 01/12.
 - **Base para ajuste fino** (02/12, passo 1): tabela `entradas` (avaliacao_id, atendimento_id, entrada, versao_prompt,
   gravado_em) guarda a mensagem do usuário que foi à IA (histórico, OCR, áudios, fichas, RDMs, citados), já mascarada
   e pseudonimizada; o mapa dos pseudônimos NÃO é gravado. Regras e exemplos (system) ficam de fora: a `versao_prompt`
