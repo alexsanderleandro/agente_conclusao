@@ -29,6 +29,9 @@ exigir_confirmacao = sim
 ; a interação de conclusão (última antes do pedido de revisão) precisa ter como contato alguém do cliente;
 ; contato = o próprio analista ou outro usuário interno não comprova que falou com o cliente -> "Não" (sim | nao)
 exigir_contato_cliente = sim
+; encerramento sem o cliente (gerente, 28/12): atendimento aberto há mais de N dias e encerrado por falta de retorno
+; do cliente pode ser concluído pelo analista, com CQS 54 (0 desliga); pós-venda alinhado com o supervisor também
+dias_sem_retorno = 365
 ; o assunto que falta segue em OUTRO atendimento com o número informado -> pode concluir este (CQS pelo que foi
 ; feito até a transferência); dispensa confirmação/contato do cliente, mas RDM pendente vinculada continua travando
 continuidade_outro_atendimento = sim
@@ -67,6 +70,9 @@ criterio_conclusao =
     - Se o registro mostra que o SISTEMA deixou o usuário informar/configurar além do que suporta (ex.: "permite até dois e-mails, mas
       estavam configurados três"), é falha do sistema: NÃO concluir só porque o analista ajustou a configuração e o cliente confirmou;
       exige RDM aberta (pendência "RDM: ..."). Regra do gerente, caso 906.
+    - O mesmo vale para campo de E-MAIL gravado em formato inválido (ex.: ponto e vírgula sobrando depois do último e-mail) que
+      depois causou erro na transmissão: limpar o cadastro é contorno, o sistema deveria validar; exige RDM (caso 1399). Só
+      e-mail: caractere especial ou espaço em endereço, inscrição ou observação, corrigido no cadastro, pode concluir.
     - Se o cliente relatou uma MENSAGEM DE ERRO do próprio sistema (ex.: "Referência de objeto não definida para uma
       instância de um objeto", exceção, erro inesperado ao gravar/cancelar/emitir) e o problema foi resolvido por OUTRO
       CAMINHO, sem corrigir a causa do erro, é falha do sistema: NÃO concluir, mesmo que o cliente tenha obtido o
@@ -174,6 +180,17 @@ secundario = 55,56,59,60,65
 ignorar = 66,70
 ; regras da empresa para escolher o CQS (texto livre, uma por linha, com indentação); vão no prompt
 regras =
+    - TEF (gerente, 28/12; confira ANTES das outras regras): o registro diz que o analista INSTALOU ou REINSTALOU o TEF
+      ("instalação do TEF", "reinstalação do TEF", "GSurf configurado e instalado") = CQS 57, SEMPRE, mesmo remota, rápida,
+      com texto curto ou pedida como "auxílio com o TEF". Os exemplos antigos com 55 ou 56 para instalação de TEF
+      ("Instalação de TEF é CQS 56") estão ERRADOS: ignore. A regra "na dúvida NÃO use 57" não vale aqui.
+      É 55 só quando o TEF já estava instalado e o analista corrigiu um ERRO dele sem reinstalar (DLL, arquivos, código
+      da empresa, aplicativo da Auttar para voltar a passar cartão), ou quando um terceiro (Auttar, Elgin)
+      instalou e o analista só orientou o cliente a acioná-lo (55, não 54: caso 861).
+    - CONTINUIDADE em outro atendimento: se aqui houve só abertura, triagem, repasse a outro setor, lista de próximos passos,
+      pedido de documentos ou espera, sem executar nem orientar nada no sistema, é 54, não 55 (casos 1278, 1711). Se
+      antes da transferência o analista instalou, atualizou, ajustou, contornou o erro, orientou ou abriu RDM, NÃO é 54:
+      o CQS é o do que foi feito, no mínimo 55 (casos 1174, 1176).
     - CQS 54: cliente informou que NÃO PRECISA ou NÃO QUER MAIS o suporte (desistiu, não quer seguir, já resolveu
       por conta própria ou com a TI dele, sem ser pela orientação do analista; ex.: "ao retornar a ligação, o
       cliente informou que já resolveu"): conclua com 54, mesmo que o analista tenha analisado ou orientado antes.

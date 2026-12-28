@@ -194,11 +194,13 @@ class Pseudonimizador:
 
 
 # ---------------------------------------------------------------- camada 2: imagens (OCR local)
-_PNG_RTF = re.compile(r"\\pngblip\b(?:\\[a-z]+-?\d*\s?|\s)*([0-9a-fA-F\s]+)")
+# entre o cabeçalho e os bytes pode vir um grupo {...} (ex.: {\*\dximageuri data:image/png;base64,...}); sem prever
+# isso a imagem era ignorada sem aviso (28/12: 80 imagens em 36 decisões desde outubro; casos 1358 e 1491)
+_PNG_RTF = re.compile(r"\\(?:png|jpeg)blip\b(?:\\[a-z]+-?\d*\s?|\s|\{[^{}]*\})*([0-9a-fA-F\s]+)")
 
 
 def extrair_pngs_rtf(rtf):
-    """Retorna a lista de PNGs (bytes) embutidos no RichText, na ordem em que aparecem."""
+    """Retorna a lista de imagens (PNG/JPEG, bytes) embutidas no RichText, na ordem em que aparecem."""
     if not rtf:
         return []
     if isinstance(rtf, (bytes, bytearray)):

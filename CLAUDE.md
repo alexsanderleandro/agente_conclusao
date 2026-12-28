@@ -36,7 +36,7 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   Testado e NÃO aplicado (28/10): o contato da 26 com resumo decidir sozinho (o gerente barrou 506, 545, 558, mas
   travaria 23 "Sim" desde 01/10 e ele tinha concluído 20; desde 23/10, 3 a 3); 26 só com o fecho e contato do cliente
   liberar a trava (490; 5 de 5 certos) e pós-venda encerrado "conforme alinhamento com o supervisor" concluir com 54
-  (517, 522; no ERP os 3 de 23/10 foram concluídos com 54): o gerente não quis.
+  (517, 522; no ERP os 3 de 23/10 foram concluídos com 54): o gerente não quis (mudou em 28/12: ver "Encerramento sem o cliente").
   Testado e NÃO aplicado (05 e 09/11): reforço da confirmação "se o registro diz que o cliente conseguiu
   fazer/emitir/sincronizar/acessar, isso JÁ É a confirmação" (`_CONF_ONDE`). Os "Não" só por texto (sem trava de
   contato) acertam 72% (18 de 25 desde 28/10) e os erros são desse tipo (611, 621, 622, 674, 723, 726; 658 e 659 são
@@ -193,6 +193,54 @@ Painel Streamlit para os gerentes revisarem as sugestões (a IA aprende com essa
   se repetir, sem ajuste, = 54 (1268, vigiar excesso de 54); reinstalar/instalar o sistema = 55 mesmo com causa no
   Windows/TI do cliente (1315). Caso 1097 (rejeitado em 03/12: "a cliente realizou os testes e confirmou" com a 26 do
   analista como contato) NÃO virou regra: o 1036, com o mesmo texto, o gerente tinha mantido "Não" em 01/12.
+- **Encerramento sem o cliente** (28/12, gerente; `encerramento_sem_cliente` + `ENCERRAMENTO_IA`): o analista pode concluir
+  sozinho, com CQS 54, em 2 casos, pelo texto da conclusão: (1) PÓS-VENDA encerrado conforme alinhamento/reunião com o
+  supervisor (1767; 163, 516, 517, 522 e 1775 iguais, todos concluídos no ERP; substitui o "o gerente não quis" de
+  28/10); (2) aberto há mais de `[agente] dias_sem_retorno` (365) dias e encerrado por falta de retorno do cliente
+  (1766). Libera a trava de contato e manda à IA um aviso no fim da entrada (só nesses casos, o resto do prompt não
+  muda); RDM vinculada pendente continua travando. "Não" pendente nessa situação é refeito uma vez por versão. Teste com gpt-4.1: 1766, 1767, 517, 522 e 1775 = Sim 54. O 285
+  (369 dias sem retorno, devolvido em 13/10, antes da regra) também vira Sim. No mesmo dia: `gravar_entrada` troca
+  caractere inválido do OCR (a entrada do 1767 não tinha sido gravada).
+- **Reprovações de 10 a 23/12** (tratadas em 28/12): (1) imagens do RichText com o grupo `{\*\dximageuri ...}` antes dos
+  bytes eram ignoradas sem aviso (80 imagens em 36 decisões desde outubro; 1358 e 1491 tinham a confirmação no print);
+  `privacidade._PNG_RTF` aceita o grupo e JPEG. (2) `tirar_contato_falso`: contato da conclusão É o cliente e a IA alega
+  que não → a alegação sai das pendências (1709; se só sobrar falta de confirmação, a verificação roda). Print da tela do
+  sistema com a operação pedida concluída ("Gravada nota ...") conta como confirmação (`_CONF_VALE` b).
+  (3) `criterio_conclusao`: E-MAIL em formato inválido que causou erro na transmissão = contorno, exige RDM (1399). Só
+  e-mail: caractere especial/espaço em outro campo do cadastro foi aceito 6 vezes (1061, 1194, 1195, 1615, 1737, 1743).
+  (4) `[cqs] regras`: INSTALAR/REINSTALAR TEF = 57 (gerente; os antigos 55/56 estão errados), erro em TEF já instalado ou
+  instalado por terceiro = 55. A redação que separava pela intenção do cliente fez a IA dar 55: vale o que o registro
+  diz que foi FEITO. (5) continuidade com só abertura/triagem/espera = 54 (1278, 1711); com instalação, ajuste,
+  orientação ou RDM antes = no mínimo 55 (1176; o 1174 ainda sai 54).
+  Teste (gpt-4.1, versão final, 92 casos, após recarga de crédito): análise 87 de 92 (antes 85), CQS 50 de 55 (antes 50;
+  um dos 5 é o 1059, TEF agora 57 pela regra nova, com 55 aceito antes). "Sim" indevido: 307, 1440, 1523, 1592, 1594
+  ("Não" aceitos; os 4 últimos também saem "Sim" sem as mudanças de 28/12). O 1757 oscila. Investigado: casos limítrofes,
+  que mudam com os exemplos (1440 volta a "Não" com os exemplos da época, 1594 sem exemplos), e o painel só dá "Sim" como
+  exemplo parecido (1.393 "Sim" x 114 "Não"). Testado e NÃO aplicado: 2 "Não" + 2 "Sim" nos exemplos = 86 de 92 (contra
+  87): conserta 1440 e 1594, cria 1484 e 1603. Decisões do gerente com texto parecido divergem: ajuste no banco sem RDM
+  (concluiu 1331, 1581, 1621, 1634, 1637; barrou 1235, 1594) e instalação "testes ok" (concluiu 1253, 1401, 1555, 1677;
+  barrou 1343, 1440). Definido no item seguinte.
+- **Definições do gerente de 28/12** (casos limítrofes): (1) AJUSTE DIRETO NO BANCO do cliente, ou instrução SQL executada
+  nele, exige SEMPRE RDM: trava no código (`ajuste_banco_sem_rdm`), "Não" com pendência "RDM: ..." se não há RDM vinculada
+  nem citada com o número; vale mesmo com continuidade; índices, backup e restauração não contam. Substitui o "aplicar SQL
+  do desenvolvimento pode concluir". Simulação em 1.609 decisões: 14 casos, 9 que ele tinha concluído (226, 227, 695,
+  1045, 1144, 1507, 1621, 1634, 1637). (2) INSTALAÇÃO "testes ok" sem dizer que o cliente testou/confirmou não conta
+  (`_CONF_VALE`; 1440). (3) Print de conversa só com o analista e texto "dúvida sanada/agradeceu" no pedido de revisão =
+  "Não" no código (`print_sem_fala_do_cliente`; só o 1592 no histórico). (4) PEDIDO NEGADO: "a cliente compreendeu/entendeu/
+  ficou ciente" VALE como aceite (1523 passa a "Sim"). Teste: nos 92 casos, pelas regras novas, só 307 e 1757 erram;
+  o 1610 (nota emitida "com êxito", print só do
+  analista) virou "Não" e o gerente confirmou: fica "Não" (antes tinha concluído; não tratar como erro). O 1711 voltou a sair CQS 55 (certo 54) em 4 de 4 rodadas.
+- **Erro do sistema sem correção registrada** (28/12, caso 1757; `erro_sistema_sem_correcao`): "Referência de objeto não
+  definida..." digitado no registro, sem RDM vinculada/citada, sem dizer o que foi corrigido (`_CORRECAO`) e sem registrar que
+  o erro parou (`_ERRO_PAROU`) = "Não" no código, mesmo com o cliente dizendo "já foi resolvido"; continuidade dispensa.
+  Simulação em 1.609 decisões: só o 1757 muda. O 1136 continua pelo prompt; 33, 58, 1069 e 1273 seguem concluindo.
+- **Teste só da versão** (28/12, caso 307; `teste_so_da_versao`): conclusão apoiada em teste que o analista fez da versão/no
+  escritório/em base de teste, sem ninguém do cliente testando ou confirmando = "Não" no código. Teste no sistema do
+  cliente continua valendo (463, 1627, 1640). Simulação em 1.609 decisões: só o 307 muda.
+- **CQS 54 na continuidade sem ação do analista** (28/12, caso 1711; `so_triagem_na_continuidade`): a conclusão diz que o
+  assunto já é tratado em outro atendimento/duplicidade, nenhuma interação anterior registra ação do analista (verbos em
+  `_ACAO_ANALISTA`) e não há RDM nem registro de atualização → o código troca o CQS para 54 (a IA oscilava 54/55). Na
+  simulação pega 568, 1147, 1278, 1383 e 1711 (todos 54) e nenhum dos 55 (926, 1176, 1284, 1326, 1549).
 - **Base para ajuste fino** (02/12, passo 1): tabela `entradas` (avaliacao_id, atendimento_id, entrada, versao_prompt,
   gravado_em) guarda a mensagem do usuário que foi à IA (histórico, OCR, áudios, fichas, RDMs, citados), já mascarada
   e pseudonimizada; o mapa dos pseudônimos NÃO é gravado. Regras e exemplos (system) ficam de fora: a `versao_prompt`

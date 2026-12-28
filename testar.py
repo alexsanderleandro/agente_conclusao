@@ -273,7 +273,8 @@ def main():
                 at, inter, aid = c["at"], c["inter"], c["aid"]
                 exclusivo = agente.classificar_so_atualizacao(inter) if so_on else None
                 contato_concl = agente.contato_conclusao(inter, at.get("analista"), internos)
-                bloq = exigir and contato_concl not in (None, "cliente") and not exclusivo
+                bloq = (exigir and contato_concl not in (None, "cliente") and not exclusivo
+                        and not agente.encerramento_sem_cliente(inter, cfg))
                 prot = prot_base.para_atendimento(at.get("cliente"))
                 historico = agente.montar_historico(inter, max_chars, prot, at.get("analista"), internos)
                 if bloq and (agente.print_do_cliente_na_conclusao(inter, prot, at.get("analista"), internos)

@@ -515,6 +515,149 @@ def cliente_confirmou_na_conclusao(rows, analista=None, internos=frozenset()):
     return any(pad.search(_norm(limpar(rows[i].get("texto")))) for i in idx)
 
 
+# encerramento sem o cliente: situações em que o próprio analista pode concluir (gerente, 28/12)
+_POS_VENDA = re.compile(r"\bpos[\s-]*vendas?\b")
+_SUPERVISOR = re.compile(r"\b(?:alinha\w*|defini\w*|reuniao|combina\w*|orienta\w*|autoriza\w*)\b.{0,80}\bsupervisor\w*"
+                         r"|\bsupervisor\w*\b.{0,80}\b(?:alinha\w*|defini\w*|combina\w*|orienta\w*|autoriza\w*)\b", re.S)
+_SEM_RETORNO = re.compile(r"\b(?:ausencia|falta)\s+de\s+(?:retorno|resposta|contato)\b"
+                          r"|\bsem\s+(?:obter\s+|nenhum\s+)?(?:retorno|resposta)\s+d[oa]s?\s+(?:client|contat|usuari)"
+                          r"|\bnao\s+(?:obti\w+|tive\w*|houve)\s+(?:mais\s+)?(?:nenhum\w?\s+)?(?:retorno|resposta)\b"
+                          r"(?!\s+d[oa]s?\s+(?:erro|problema|falha|ocorrencia))"
+                          r"|\b(?:client\w*|contat\w*|usuari\w*)\b[^.]{0,40}\bnao\s+(?:retorn|respond)\w+")
+
+
+def encerramento_sem_cliente(rows, cfg):
+    """O analista pode concluir sem o cliente (regras do gerente, 28/12)? Pelo texto da conclusão (o pedido de revisão
+    com resumo, senão a interação de conclusão):
+    'pos_venda'   = atendimento de pós-venda encerrado conforme alinhamento com o supervisor (caso 1767);
+    'sem_retorno' = aberto há mais de [agente] dias_sem_retorno dias (365; 0 desliga) e encerrado porque o cliente não
+                    dá retorno (caso 1766).
+    '' = não é o caso. Dispensa a confirmação e o contato do cliente; RDM vinculada pendente continua travando."""
+    p = _indice_pedido(rows)
+    i = p if p is not None and resumo_no_pedido(rows[p]) else _indice_conclusao(rows)
+    if i is None:
+        return ""
+    txt = _norm(limpar(rows[i].get("texto")))
+    if _POS_VENDA.search(txt) and _SUPERVISOR.search(txt):
+        return "pos_venda"
+    limite = cfg.getint("agente", "dias_sem_retorno", fallback=365)
+    ini, fim = rows[0].get("data"), rows[-1].get("data")
+    if limite > 0 and hasattr(ini, "date") and hasattr(fim, "date") and (fim - ini).days > limite \
+            and _SEM_RETORNO.search(txt):
+        return "sem_retorno"
+    return ""
+
+
+_ENCERRAMENTO_FIM = (" NÃO exija confirmação, aceite nem contato do cliente, e não liste isso em 'pendencias': pode "
+                     "concluir, com CQS 54. Só NÃO conclua se houver RDM vinculada pendente ou se o cliente voltou a "
+                     "pedir algo que ficou sem resposta.")
+ENCERRAMENTO_IA = {
+    "pos_venda": ("ENCERRAMENTO SEM O CLIENTE (regra da empresa, vale mais que as regras de confirmação, contato e "
+                  "monitoramento): atendimento de PÓS-VENDA encerrado pelo analista conforme alinhamento com o "
+                  "supervisor." + _ENCERRAMENTO_FIM),
+    "sem_retorno": ("ENCERRAMENTO SEM O CLIENTE (regra da empresa, vale mais que as regras de confirmação, contato e "
+                    "pedido negado): atendimento aberto há mais de um ano e encerrado pelo analista porque o cliente "
+                    "não dá retorno." + _ENCERRAMENTO_FIM),
+}
+
+
+# ajuste direto no banco de dados do cliente (gerente, 28/12): sempre exige RDM. Frases já sem acento (_norm)
+_BD = r"(?:banco\s+de\s+dados|base\s+de\s+dados|\bbd\b|tabelas?\b|\bsql\b)"
+_AJUSTE_BANCO = re.compile(
+    r"\b(?:ajust|corre[cg]|corrig|alter|exclu|delet|interven|edi[tc]|inser|remo[vc])\w*\b[^.;\n]{0,60}?"
+    r"\b(?:direto|diretamente|manualmente|pontual)\s+(?:n[oa]s?|em|pel[oa]|via)\s+(?:um[a]?\s+)?" + _BD +
+    r"|\b(?:ajust\w+|corre(?:cao|coes)|intervenc\w+)\s+(?:\w+\s+){0,2}(?:n[oa]|via|pel[oa])\s+(?:banco\s+de\s+dados|bd\b)"
+    r"|\b(?:executa\w*|executei|rod(?:ei|ado|ada|amos|ou|ar)|aplica\w*|apliquei|via)\s+(?:\w+\s+){0,2}"
+    r"(?:instruc(?:ao|oes)|scripts?|comandos?|updates?)\b[^.;\n]{0,60}?" + _BD)
+_NAO_AJUSTE_BANCO = re.compile(r"\bindices?\b|\bbackup\b|\brestaura|nao\s+foi\s+possivel\s+executar|\bnao\s+(?:\w+\s+){0,2}"
+                               r"(?:ajust|alter|execut|rod|aplic)")
+PENDENCIA_AJUSTE_BANCO = ("RDM: houve ajuste direto no banco de dados do cliente; abrir RDM para a correção definitiva "
+                          "no sistema (ou citar o número da RDM já aberta).")
+_RDM_CITADA = re.compile(r"\brdms?\b\D{0,15}\d{3,}")
+
+
+def ajuste_banco_sem_rdm(rows, rdms_assin=None):
+    """Trecho do registro que mostra ajuste direto no banco de dados do cliente (ou instrução SQL executada nele) sem
+    RDM: nem vinculada ao atendimento, nem citada com o número em alguma interação. '' = não é o caso.
+    Regra do gerente (28/12, caso 1594): sempre exige RDM. Manutenção de índices, backup e restauração não contam."""
+    if str(rdms_assin or "").strip():
+        return ""
+    if not any(re.search(r"(?i)banco|base\s+de|\bbd\b|tabela|sql", str(r.get("texto") or "")) for r in rows):
+        return ""   # converter o RTF é lento: só quando o texto fala em banco
+    txts = [_norm(limpar(r.get("texto"))) for r in rows]
+    if any(_RDM_CITADA.search(x) for x in txts):
+        return ""
+    for x in txts:
+        for m in _AJUSTE_BANCO.finditer(x):
+            if not _NAO_AJUSTE_BANCO.search(x[max(0, m.start() - 25):m.end() + 30]):
+                return m.group(0)
+    return ""
+
+
+_ERRO_SISTEMA = re.compile(r"referencia\s+(?:de|a)\s+(?:um\s+)?objeto|object\s+reference|instancia\s+de\s+(?:um\s+)?objeto")
+_CORRECAO = re.compile(r"\b(?:corrig|correc|atualiz|ajust|reinstal|configur|parametriz|substitu|reinici)\w*|\bdlls?\b"
+                       r"|\bregsvr|\bregistro\s+n[oa]\b")
+_ERRO_PAROU = re.compile(r"\bsem\s+(?:novas?\s+)?ocorrencias?|\bnao\s+(?:\w+\s+){0,3}(?:mais\s+)?(?:ocorr|apresent|aconte|volt)\w*")
+PENDENCIA_ERRO_SISTEMA = ("RDM: erro do sistema (\"Referência de objeto não definida\") sem registro do que foi corrigido; "
+                          "informar a correção feita ou abrir RDM (ou citar o número da RDM já aberta).")
+
+
+def erro_sistema_sem_correcao(rows, rdms_assin=None):
+    """O registro relata a exceção "Referência de objeto..." e fecha sem dizer o que foi corrigido, sem RDM (vinculada ou
+    citada) e sem registrar que o erro parou de ocorrer? "Já foi resolvido, não lembra quem ajudou" não basta
+    (gerente, caso 1757). Só o texto digitado: erro que aparece só em print fica para a IA."""
+    if str(rdms_assin or "").strip():
+        return False
+    if not any(re.search(r"(?i)de\s+(?:um\s+)?objeto|object\s+reference", str(r.get("texto") or "")) for r in rows):
+        return False   # converter o RTF é lento: só quando o erro aparece
+    txts = [_norm(limpar(r.get("texto"))) for r in rows]
+    return (any(_ERRO_SISTEMA.search(x) for x in txts)
+            and not any(_RDM_CITADA.search(x) or _CORRECAO.search(x) for x in txts)
+            and not _ERRO_PAROU.search(txts[-1]))
+
+
+_TESTE_VERSAO = re.compile(r"\b(?:test(?:e|es|ado|ada|ei|amos)|simul\w+|valida\w+)\b[^.;\n]{0,60}\b(?:n[ao]s?|da|em)\s+(?:\w+\s+)?versao\b"
+                           r"|\b(?:test(?:e|es|ado|ada|ei|amos)|simul\w+)\b[^.;\n]{0,60}\b(?:escritorio|base\s+de\s+testes?|"
+                           r"banco\s+de\s+testes?|ambiente\s+de\s+testes?)\b")
+# o cliente aparece fazendo/confirmando (ou o teste foi com ele): não é teste só da versão
+_CLIENTE_ATESTOU = re.compile(
+    r"\b(?:confirmou|confirmaram|testou|testaram|validou|conseguiu|conseguiram|informou|relatou|realizou|acompanhou|"
+    r"aprovou|disse|utilizou|aceitou)\b|\b(?:confirmad|testad|validad|test[ea]|testes)\w*\s+(?:\w+\s+){0,2}(?:com|junto|pel[oa])\s+"
+    r"(?:\w+\s+){0,2}(?:client|usuari)|\bagradec\w+|\bacesso\s+(?:remoto|ao\s+(?:client|servidor))")
+PENDENCIA_TESTE_VERSAO = ("Texto: o teste registrado foi da versão, feito pelo analista; confirmar com o cliente se o problema "
+                          "não ocorre mais no sistema dele.")
+
+
+def teste_so_da_versao(rows):
+    """A conclusão se apoia em teste que o analista fez da VERSÃO (no escritório ou em base de teste), sem ninguém do
+    cliente testando ou confirmando (gerente, caso 307)? Teste feito no sistema do cliente não entra aqui."""
+    p = _indice_pedido(rows)
+    if p is None:
+        return False
+    i = p if resumo_no_pedido(rows[p]) else _indice_conclusao(rows)
+    if i is None:
+        return False
+    if not re.search(r"(?i)test|simul|valid", str(rows[i].get("texto") or "")):
+        return False
+    x = re.sub(r"\bnao\s+(?:consegui|foi\s+possivel)\b[^.;\n]*", " ", _norm(limpar(rows[i].get("texto"))))
+    return bool(_TESTE_VERSAO.search(x)) and not _CLIENTE_ATESTOU.search(x)
+
+
+_AGRADECEU = re.compile(r"agradec|duvidas?\s+(?:foi\s+|foram\s+)?(?:sanad|esclarecid)")
+PENDENCIA_PRINT = ("Imagem: o print da conversa anexado na conclusão só tem falas do analista; anexar o print com a "
+                   "resposta do cliente.")
+
+
+def print_sem_fala_do_cliente(historico):
+    """O pedido de revisão diz que o cliente agradeceu/a dúvida foi sanada e anexa print de conversa em que só o
+    analista fala? O print precisa mostrar o que o cliente disse (gerente, 28/12, caso 1592). Olha só a última
+    interação do histórico montado (com as falas lidas pelo OCR)."""
+    ult = re.split(r"\n(?=\[\d\d/\d\d/\d{4})", str(historico or ""))[-1]
+    if "nenhuma fala do CLIENTE foi lida" not in ult or 'CLIENTE: "' in ult:
+        return False
+    return bool(_AGRADECEU.search(_norm(re.sub(r'ANALISTA: "[^"]*"', " ", ult))))
+
+
 def print_do_cliente_na_conclusao(rows, prot, analista=None, internos=frozenset()):
     """O analista anexou na conclusão (o pedido de revisão ou a interação de conclusão) um print de conversa do
     WhatsApp em que o cliente confirma o resultado ou agradece (privacidade.confirma_resultado; um "ok" solto não
@@ -668,7 +811,9 @@ _CONF_VALE = ("CONTA COMO CONFIRMAÇÃO (qualquer uma basta; o gerente aceita to
               "realizou um teste e o sistema iniciou normalmente\", \"seguindo essa sequência a nota fechou no valor "
               "desejado\", \"a cliente conseguiu emitir a nota\", \"testado junto com o cliente e funcionou\", \"cliente "
               "acessou normalmente\", \"cliente confirmou\"), ou o resultado conferido no sistema do cliente (\"nota "
-              "gravada e transmitida com sucesso\", \"integração efetuada sem erros\"); (c) o cliente informou que "
+              "gravada e transmitida com sucesso\", \"integração efetuada sem erros\"), inclusive em PRINT da tela do sistema que "
+              "mostra concluída exatamente a operação que o cliente pediu (ex.: pediu ajuda para importar a nota e o "
+              "print traz \"Gravada nota 39702751\"); (c) o cliente informou que "
               "resolveu sozinho ou que NÃO PRECISA ou NÃO QUER MAIS o atendimento (\"já encontrou a diferença\", \"não "
               "precisa mais de suporte\", \"pode encerrar\", \"desisti\"): pode concluir, e o CQS é 54; (d) DÚVIDA pura (pergunta sobre como o sistema funciona, sem erro para corrigir): a "
               "resposta registrada de forma clara e específica, com \"a dúvida do cliente foi esclarecida\" ou "
@@ -687,7 +832,9 @@ _CONF_VALE = ("CONTA COMO CONFIRMAÇÃO (qualquer uma basta; o gerente aceita to
               "analista, mesmo \"com êxito\" ou \"com "
               "sucesso\" (\"cadastro realizado com êxito\", \"demonstrado\", \"orientado\", \"ajustado\", \"corrigido\"), "
               "nem resultado que não diga quem verificou (\"passou a funcionar\", \"passou a ser exibido corretamente\") "
-              "quando o atendimento trata de um PROBLEMA do cliente.")
+              "quando o atendimento trata de um PROBLEMA do cliente. INSTALAÇÃO de sistema ou módulo: \"instalação "
+              "concluída com êxito, testes ok\" sem dizer que o CLIENTE testou, acessou ou confirmou NÃO conta, mesmo com "
+              "\"não havendo dúvidas\" (caso 1440, gerente, 28/12).")
 
 _CONF_ONDE = (" A confirmação pode estar em QUALQUER interação, inclusive no resumo do pedido de revisão, e não precisa ser "
               "uma frase do próprio cliente quando o analista registrou o resultado obtido pelo cliente.")
@@ -697,8 +844,9 @@ _CONF_PEDIDO_NEGADO = (" PEDIDO NEGADO: se o cliente pediu algo (alterar, exclui
                        "de pergunta, e a resposta foi que NÃO é possível ou que terá de ser feito de outro jeito "
                        "(manualmente, por outro caminho, com RDM de orçamento), informar o cliente NÃO basta: só conclua "
                        "com o ACEITE do cliente DEPOIS dessa resposta (fala dele no texto, em áudio ou como CLIENTE num "
-                       "print, concordando, ou o analista registrar que o cliente aceitou ou confirmou, inclusive em "
-                       "ligação ou reunião). Ex.: pediu para apagar um e-mail do cadastro, o analista respondeu \"não é "
+                       "print, concordando, ou o analista registrar que o cliente aceitou, confirmou, compreendeu, "
+                       "entendeu ou ficou ciente, inclusive em ligação ou reunião: \"a cliente compreendeu as "
+                       "orientações\" VALE como aceite). Ex.: pediu para apagar um e-mail do cadastro, o analista respondeu \"não é "
                        "possível, teria que ser manual\" e o print só tem a fala do ANALISTA = pode_concluir=false "
                        "(pendência: \"Confirmar com o cliente o aceite da resposta\").")
 
@@ -755,7 +903,7 @@ cliente na interação de conclusão, e as regras de "manter em monitoramento" n
 outro atendimento. Continuam valendo: o registro precisa dizer com clareza o que foi feito aqui até a transferência;
 pendência que NÃO foi transferida continua impedindo; RDM vinculada a ESTE atendimento ainda pendente continua impedindo.
 Informe o número em "atendimento_continuidade" (só os dígitos, sem o desdobramento) e escolha o CQS pelo que foi feito
-neste atendimento até a transferência. Se o histórico diz que outro atendimento dará andamento mas NÃO informa o número,
+neste atendimento até a transferência (só abertura, triagem ou espera = 54; instalação, ajuste, orientação ou RDM aberta aqui = no mínimo 55). Se o histórico diz que outro atendimento dará andamento mas NÃO informa o número,
 é pendência ("Texto: informar o número do atendimento que dará andamento"). Sem continuidade, use null."""
 
 
@@ -1268,6 +1416,7 @@ def versao_prompt(cfg, catalogo=()):
     ler os prints, muda a versão."""
     base = "|".join([montar_system(cfg, catalogo), cfg["agente"].get("modelo", ""), str(temperatura(cfg)),
                      json.dumps(SO_ATUALIZACAO_IA, sort_keys=True, ensure_ascii=False),
+                     json.dumps(ENCERRAMENTO_IA, sort_keys=True, ensure_ascii=False),
                      "falas" if separar_falas(cfg) else "",
                      ("verifica:" + cfg.get("agente", "modelo_verificacao", fallback="") + SYSTEM_VERIFICA)
                      if cfg.getboolean("agente", "verificar_confirmacao", fallback=False) else ""])
@@ -1482,6 +1631,25 @@ def aplicar_segunda_revisao(res, client, cfg, atendimento, historico, prot=None,
     return tin, tout
 
 
+# item "Contato: ..." inteiro, até o próximo item ("; Texto: ...") ou o fim da linha
+_ITEM_CONTATO = re.compile(r"(?i)(?:texto:\s*)?\bcontato:(?:(?!;\s*[^\W\d_]+:)[^\n])*")
+_CONTATO_FALSO = re.compile(r"(?i)n[ãa]o\s+foi\s+(?:feita\s+|registrada\s+)?com\s+o\s+cliente|pr[óo]prio\s+analista"
+                            r"|usu[áa]rio\s+interno")
+
+
+def tirar_contato_falso(res):
+    """A conclusão FOI com o cliente (contato registrado) e a IA alegou que não: a alegação é falsa e sai das
+    pendências (caso 1709, 28/12). Continua "Não": as outras pendências seguem valendo, e se só sobrar a falta de
+    confirmação a verificação roda. Devolve True se tirou."""
+    p = str(res.get("pendencias") or "")
+    novo = _ITEM_CONTATO.sub(lambda m: "" if _CONTATO_FALSO.search(m.group(0)) else m.group(0), p)
+    if res.get("pode_concluir") or novo == p:
+        return False
+    novo = re.sub(r"\n\s*(?=\n|$)", "", novo).strip(" ;|\n")
+    res["pendencias"] = novo or "Texto: falta a confirmação do cliente"
+    return True
+
+
 def travar(res, novas, rotulo):
     """Pendências apuradas pelo código (RDM, contato) entram em 'pendencias' e forçam "Não".
     Devolve True se a IA tinha dito "Sim"."""
@@ -1522,7 +1690,8 @@ def decidir(client, cfg, conn, at, inter, historico, catalogo, por_cod, exemplos
     else:
         citados_txt = texto_citados(conn, cfg, at, inter) if continuidade_on else ""
         res, i, o = avaliar(client, cfg, at, historico, catalogo, exemplos, prot, fichas_txt, audios_txt, atualizacoes,
-                            rdms_txt, citados_txt, SO_ATUALIZACAO_IA.get(exclusivo, ""))
+                            rdms_txt, citados_txt, SO_ATUALIZACAO_IA.get(exclusivo, "")
+                            or ENCERRAMENTO_IA.get(encerramento_sem_cliente(inter, cfg), ""))
         tin, tout = tin + i, tout + o
     if exclusivo:
         # só registro de atualização: conclui pela regra da empresa. Falta de confirmação do cliente nunca
@@ -1565,13 +1734,34 @@ def decidir(client, cfg, conn, at, inter, historico, catalogo, por_cod, exemplos
         _p = str(res.get("pendencias") or "")
         if travar(res, [f"RDM: {x}" for x in pend_rdm if x.split()[1] not in _p], "RDM vinculada pendente"):
             log.warning("Atend %s: IA disse concluir mas há RDM vinculada pendente; marcado como Não", aid)
+    ajuste_bd = ajuste_banco_sem_rdm(inter, rdms_assin)
+    if ajuste_bd:
+        if travar(res, [PENDENCIA_AJUSTE_BANCO], "ajuste direto no banco sem RDM"):
+            log.warning("Atend %s: IA disse concluir mas houve ajuste direto no banco sem RDM; marcado como Não", aid)
+    erro_aberto = not continuidade and erro_sistema_sem_correcao(inter, rdms_assin)
+    if erro_aberto:
+        if travar(res, [PENDENCIA_ERRO_SISTEMA], "erro do sistema sem correção registrada nem RDM"):
+            log.warning("Atend %s: IA disse concluir mas o erro do sistema ficou sem correção registrada nem RDM; "
+                        "marcado como Não", aid)
+    teste_versao = not exclusivo and not continuidade and teste_so_da_versao(inter)
+    if teste_versao:
+        if travar(res, [PENDENCIA_TESTE_VERSAO], "teste só da versão, sem o cliente"):
+            log.warning("Atend %s: IA disse concluir mas o teste foi só da versão, sem o cliente; marcado como Não", aid)
+    print_mudo = not exclusivo and not continuidade and print_sem_fala_do_cliente(historico)
+    if print_mudo:
+        if travar(res, [] if "imagem:" in str(res.get("pendencias") or "").lower() else [PENDENCIA_PRINT],
+                  "print da conversa sem fala do cliente"):
+            log.warning("Atend %s: IA disse concluir mas o print da conversa só tem o analista; marcado como Não", aid)
     if bloq_contato and not continuidade:
         _p = str(res.get("pendencias") or "").lower()
         if travar(res, [] if "contato:" in _p else [pendencia_contato(contato_concl)],
                   "conclusão sem contato com o cliente"):
             log.warning("Atend %s: IA disse concluir mas a interação de conclusão não foi com o cliente "
                         "(contato: %s); marcado como Não", aid, contato_concl)
-    if not exclusivo and not continuidade and not pend_rdm and not bloq_contato:
+    if contato_concl == "cliente" and not bloq_contato and tirar_contato_falso(res):
+        log.info("Atend %s: a IA alegou conclusão sem o cliente, mas o contato registrado é o cliente; alegação tirada",
+                 aid)
+    if not (exclusivo or continuidade or pend_rdm or bloq_contato or ajuste_bd or erro_aberto or teste_versao or print_mudo):
         # "Não" só por falta de confirmação: a verificação cita a frase que prova o resultado (âncora no histórico)
         i, o, _frase = aplicar_verificacao(res, client, cfg, at, historico, prot, fichas_txt, audios_txt)
         tin, tout = tin + i, tout + o
@@ -1596,6 +1786,11 @@ def decidir(client, cfg, conn, at, inter, historico, catalogo, por_cod, exemplos
         log.warning("Atend %s: IA disse concluir mas listou pendências; marcado como Não", aid)
         pode = False
         res["justificativa"] = ("[Bloqueado: há pendências listadas] " + str(res.get("justificativa") or "")).strip()
+    if (pode and continuidade and not atualizacoes and str(res.get("cqs")) != "54" and "54" in por_cod
+            and not str(rdms_assin or "").strip() and so_triagem_na_continuidade(inter)):
+        log.info("Atend %s: assunto já tratado em outro atendimento, sem ação do analista aqui: CQS %s -> 54",
+                 aid, res.get("cqs"))
+        res["cqs"] = 54
     cqs, secundarios = escolher_cqs(cfg, res, por_cod, pode, exclusivo, atualizacoes, aid)
     # regra do gerente (30/11): aprovado SEMPRE tem CQS; reprovado NUNCA tem. "Sim" sem CQS válido: 2ª tentativa
     # com o prompt curto; ainda sem CQS = "Não" com pendência (catálogo não configurado = sem trava)
@@ -1627,6 +1822,7 @@ def gravar_entrada(lite, cfg, avaliacao_id, aid, entrada, versao):
     montar base de treino/ajuste fino com as revisões do gerente. [aprendizado] gravar_entrada = nao desliga."""
     if not entrada or not cfg.getboolean("aprendizado", "gravar_entrada", fallback=True):
         return
+    entrada = entrada.encode("utf-8", "replace").decode("utf-8")   # OCR/RTF às vezes traz caractere inválido (1767)
     lite.execute("INSERT OR REPLACE INTO entradas(avaliacao_id, atendimento_id, entrada, versao_prompt, gravado_em) "
                  "VALUES (?,?,?,?,?)", (avaliacao_id, aid, entrada, versao,
                                         datetime.now().isoformat(timespec="seconds")))
@@ -1700,6 +1896,23 @@ def refazer_so_cqs(lite, cfg, client, at, aid, historico, catalogo, por_cod, atu
     log.info("Atend %s: só o CQS foi refeito (análise mantida): %s -> %s", aid, cod_ant or "sem CQS",
              novo_cod or "sem CQS")
     return tin, tout
+
+
+_JA_TRATADO = re.compile(r"\bja\s+(?:esta|vem|existe|tem|ha)\b.{0,60}\b(?:tratad|tratando|atendimento)|\bsendo\s+tratad"
+                         r"|\bduplic(?:ad|idade)|\btratad[oa]\s+no\s+atendimento", re.S)
+_ACAO_ANALISTA = re.compile(
+    r"\b(?:realiz|orient|instal|configur|ajust|corrig|atualiz|verific|identific|test|simul|analis|acess|demonstr|explic"
+    r"|execut|alter|restaur|reinstal|regrav|instru|mostr|cadastr|exclu)\w*?(?:ad[oa]s?|id[oa]s?|ei|ou)\b"
+    r"|\b(?:informei|dlls?|cri(?:ou|ei|ad[oa]s?)|voltad[oa]s?|substituid[oa]s?|trocad[oa]s?|rdms?)\b|\bem\s+acesso\b")
+
+
+def so_triagem_na_continuidade(rows):
+    """O assunto só foi aberto aqui e já é tratado em outro atendimento: a conclusão diz isso e nenhuma interação
+    anterior registra ação do analista (acessar, orientar, ajustar, abrir RDM...)? CQS 54 (gerente, casos 1278 e 1711)."""
+    p = _indice_pedido(rows)
+    if p is None or not _JA_TRATADO.search(_norm(limpar(rows[p].get("texto")))):
+        return False
+    return not any(_ACAO_ANALISTA.search(_norm(limpar(r.get("texto")))) for r in rows[:p])
 
 
 def escolher_cqs(cfg, res, por_cod, pode, exclusivo=None, atualizacoes=(), aid=""):
@@ -1865,12 +2078,14 @@ def ciclo(cfg, lite, client, manual=False):
                 # atendimento aberto só para documentar uma atualização: conclui pela regra (contato não importa)
                 exclusivo = classificar_so_atualizacao(inter) if _so_atual_on else None   # 'puro' | 'extra' | None
                 contato_concl = contato_conclusao(inter, at.get("analista"), _internos)
-                bloq_contato = _exigir_contato and contato_concl not in (None, "cliente") and not exclusivo
+                bloq_contato = (_exigir_contato and contato_concl not in (None, "cliente") and not exclusivo
+                                and not encerramento_sem_cliente(inter, cfg))
                 # só reavalia se chegou interação nova desde a última avaliação
                 ult = lite.execute(
                     "SELECT qtd_interacoes, pode_concluir, cqs_ok, COALESCE(qtd_fichas,0), COALESCE(qtd_audios,0), "
                     "cqs_versao, CASE WHEN status='pendente' AND COALESCE(status_cqs,'pendente')='pendente' "
-                    "THEN 'pendente' ELSE 'revisado' END, COALESCE(cqs_sec_ok,0), rdms, continuidade, so_atualizacao "
+                    "THEN 'pendente' ELSE 'revisado' END, COALESCE(cqs_sec_ok,0), rdms, continuidade, so_atualizacao, "
+                    "versao_prompt "
                     "FROM avaliacoes WHERE atendimento_id=? ORDER BY id DESC LIMIT 1", (aid,)
                 ).fetchone()
                 # fichas de visita do período (da 1ª iteração até hoje)
@@ -1920,9 +2135,13 @@ def ciclo(cfg, lite, client, manual=False):
                                     and citados_outros(inter, at.get("numatendimento")))
                 # só registro de atualização, "Não" ainda pendente e avaliado antes desta regra: refaz uma vez
                 refazer_atual = bool(exclusivo and ult and ult[1] == 0 and ult[6] == "pendente" and ult[10] is None)
+                # encerramento sem o cliente (pós-venda/sem retorno), "Não" ainda pendente de outra versão do prompt:
+                # refaz (uma vez por versão)
+                refazer_encerr = bool(ult and ult[1] == 0 and ult[6] == "pendente" and ult[11] != _versao
+                                      and encerramento_sem_cliente(inter, cfg))
                 if (ult and ult[0] == len(inter) and ult[3] == len(arquivos) and ult[4] == len(audios_pasta)
                         and not precisa_cqs and not mudou_rdm and not refazer_contato and not refazer_cont
-                        and not refazer_atual):
+                        and not refazer_atual and not refazer_encerr):
                     # sem interação nova: não reavalia, mas atualiza cliente/analista/assunto
                     # (e guarda a situação das RDMs nas avaliações antigas, para notar quando mudar)
                     lite.execute(
